@@ -1,20 +1,19 @@
-/-
-  Proof of the fundamental property (and its corollary for closed
-  terms).
--/
-
 import Rizzo.LogicalRelation
 import Rizzo.Preservation
+
+/-!
+The fundamental property, and its corollary for closed terms.
+-/
 
 open Term
 open MVal
 open Typ
 
 ---------------------
--- Proposition 5.7 --
+-- Proposition A.7 --
 ---------------------
 
-theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ Γ, B.Closed) →
+theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ⦂ A → (∀ B ∈ Γ, B.Closed) →
     (σ ⧸ Δ).le ε → HRel ε σ.now  → γ ∈ C⟦Γ⟧ε → t.subs γ 0 ∈ T⟦A⟧ε  := by
   intros T
   revert γ ε
@@ -57,22 +56,11 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
     vrel
     exact ⟨l, rfl, s, AList.le.lookup S.store.now L, by simp, V⟩
   case app Γ' s A B t T1 T2 IH1 IH2 =>
-    obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 hΓ S EN G).elim
-    vrel at U1
-    rcases U1 with ⟨ U1 , s' , rfl , V1  ⟩
-    have S1 := Eval.incr R1
-    obtain ⟨ w, ε3 , R2 , U2 ⟩ := (IH2 hΓ (S.trans S1) (EN.le S1) (G.le' S1)).elim
-    have S3 := Eval.incr R2
-    have V3 := V1 ε3 S3 w U2
-    simp only [TRel] at V3
-    obtain ⟨ u, ε4 , R3 , U3 ⟩ := V3
-    exact TRel.intro (.app R1 R2 R3) U3
+    exact TRel.fromTRel' (TRel.app (fun S' => IH1 hΓ (S.trans S') (EN.le S') (G.le' S'))
+      (fun S' => IH2 hΓ (S.trans S') (EN.le S') (G.le' S')))
   case appE Γ' s A B t T1 T2 IH1 IH2 =>
-    obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 hΓ S EN G).elim
-    have S1 := Eval.incr R1
-    obtain ⟨ w, ε3 , R2 , U2 ⟩ := (IH2 hΓ (S.trans S1) (EN.le S1) (G.le' S1)).elim
-    have S3 := Eval.incr R2
-    exact TRel.intro (.appE R1 R2) (VRel.appE (by simp) (VRel.kripke (by simp) U1 S3) U2)
+    exact TRel.fromTRel' (TRel.appE (fun S' => IH1 hΓ (S.trans S') (EN.le S') (G.le' S'))
+      (fun S' => IH2 hΓ (S.trans S') (EN.le S') (G.le' S')))
   case appA Γ' s A B t T1 T2 IH1 IH2 =>
     obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 hΓ S EN G).elim
     vrel at U1
@@ -91,36 +79,17 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
     simp only [Typ.substAll_nil, LRelSubs.types_nil]
     constructor; constructor <;> assumption
   case sig Γ' s A t T1 T2 IH1 IH2 =>
-    obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 hΓ S EN G).elim
-    have S1 := Eval.incr R1
-    obtain ⟨ w, ε3 , R2 , U2 ⟩ := (IH2 hΓ (S.trans S1) (EN.le S1) (G.le' S1)).elim
-    rcases ε3 with ⟨σ , Δ'⟩
-    let sg : Sig := ⟨ A , v , false, w ⟩
-    let ε4 := σ.insert σ.alloc sg σ.alloc_fresh ⧸ Δ'
-    have S3 := Eval.incr R2
-    refine TRel.intro (v := MVal.loc σ.alloc) (ε' := ε4) (Eval.sig R1 R2) ?_
-    vrel
-    exists σ.alloc; split_ands
-    . rfl
-    . exists sg; split_ands
-      . unfold ε4; simp[Store.insert,Env.now]
-        apply AList.lookup_cons
-      . unfold sg; simp
-      . unfold sg; simp
-        refine VRel.kripke (by simp) U1 ?_
-        apply S3.trans; constructor<;> simp[ε4]
+    simpa using TRel.fromTRel' (TRel.sig (ρ := ρ0) LRelSubs.Kripke.nil
+      (fun S' => IH1 hΓ (S.trans S') (EN.le S') (G.le' S'))
+      (fun S' => IH2 hΓ (S.trans S') (EN.le S') (G.le' S')))
   case newchan A W =>
     rcases ε1 with ⟨σ , Δ'⟩
     refine TRel.intro (v := MVal.chan Δ'.alloc)
       (ε' := σ ⧸ Δ'.cons Δ'.alloc A Δ'.alloc_fresh) Eval.newchan ?_
     vrel
-    simpa using HasType.chan (A := A) (by apply AList.lookup_cons)
+    simpa [MVal.chan] using HasType.chan (A := A) (by apply AList.lookup_cons)
   case tail Γ' t A T IH =>
-    obtain ⟨ v, ε2 , R , U ⟩ := (IH hΓ S EN G).elim
-    have U' := U
-    vrel at U'
-    rcases U' with ⟨l, rfl, s, L, Q, U'⟩
-    exact TRel.intro (.tail R) (VRel.tail (by simp) U)
+    exact TRel.fromTRel' (TRel.tail (fun S' => IH hΓ (S.trans S') (EN.le S') (G.le' S')))
   case wait Γ' t A T IH =>
     obtain ⟨ v, ε2 , R , U ⟩ := (IH hΓ S EN G).elim
     vrel at U
@@ -141,23 +110,12 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
     constructor; constructor; rw[Heap.type_lookup]; simp
     exact ⟨s, L, by simpa using Q⟩
   case in1 Γ' t A B W T IH =>
-    obtain ⟨ v, ε2 , R , U ⟩ := (IH hΓ S EN G).elim
-    refine TRel.intro (v := MVal.in1 v) (Eval.in1 R) ?_
-    vrel
-    exact Or.inl ⟨v, by simp, U⟩
+    exact TRel.fromTRel' (TRel.in1 (fun S' => IH hΓ (S.trans S') (EN.le S') (G.le' S')))
   case in2 Γ' t A B W T IH =>
-    obtain ⟨ v, ε2 , R , U ⟩ := (IH hΓ S EN G).elim
-    refine TRel.intro (v := MVal.in2 v) (Eval.in2 R) ?_
-    vrel
-    exact Or.inr ⟨v, by simp, U⟩
+    exact TRel.fromTRel' (TRel.in2 (fun S' => IH hΓ (S.trans S') (EN.le S') (G.le' S')))
   case pair Γ' s A t B T1 T2 IH1 IH2 =>
-    obtain ⟨ v1, ε2 , R1 , U1 ⟩ := (IH1 hΓ S EN G).elim
-    have S1 := Eval.incr R1
-    obtain ⟨ v2, ε3 , R2 , U2 ⟩ := (IH2 hΓ (S.trans S1) (EN.le S1) (G.le' S1)).elim
-    have S3 := Eval.incr R2
-    refine TRel.intro (.pair R1 R2) ?_
-    vrel
-    exact ⟨v1, v2, rfl, VRel.kripke (by simp) U1 S3, U2⟩
+    exact TRel.fromTRel' (TRel.pair LRelSubs.Kripke.nil (fun S' => IH1 hΓ (S.trans S') (EN.le S') (G.le' S'))
+      (fun S' => IH2 hΓ (S.trans S') (EN.le S') (G.le' S')))
   case pr1 Γ' t A T IH =>
     exact TRel.pr1 (IH hΓ S EN G)
   case pr2 Γ' t A T IH =>
@@ -191,8 +149,8 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
       · apply CRel.SubsType G hΓ
       · simp; apply T.le' S
     · intro v p Vv
-      have hΓ' : ∀ B' ∈ □ A :: Γ', B'.Closed := List.forall_mem_cons.mpr ⟨Typ.Wf.delayA W, hΓ⟩
-      have G' : (v :: γ) ∈ C⟦(□ A :: Γ')⟧ε1 := CRel.cons Vv G
+      have hΓ' : ∀ B' ∈ Ⓐ A :: Γ', B'.Closed := List.forall_mem_cons.mpr ⟨Typ.Wf.delayA W, hΓ⟩
+      have G' : (v :: γ) ∈ C⟦(Ⓐ A :: Γ')⟧ε1 := CRel.cons Vv G
       simp only [Term.sub]
       rw [Term.subs_subs (CRel.SubsType G hΓ)]
       exact IH hΓ' S EN G'
@@ -222,17 +180,17 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
     exact TRel.intro (.cons R) (VRel.sub_mu WF U)
   case recur A B Γ' s t WFmu WFB T1 T2 IH1 IH2 =>
     obtain ⟨ v, ε2 , R , U ⟩ := (IH2 hΓ S EN G).elim
-    have WFA : 1 ⊢ A ∷type := by cases WFmu with | mu W => exact W
-    have Tv : ⊢{ε2} v.val ∷ μ A := VRel.HasType WFmu U
+    have WFA : 1 ⊢ A ⦂type := by cases WFmu with | mu W => exact W
+    have Tv : ⊢{ε2} v.val ⦂ μ A := VRel.HasType WFmu U
     have S1 := R.incr
-    have Tssub : [A.sub (μ A ⨂ B)] ⊢{ε2} s.subs γ 1 ∷ B := by
+    have Tssub : [A.sub (μ A ⨂ B)] ⊢{ε2} s.subs γ 1 ⦂ B := by
       have h := HasType.subs (Γ := [A.sub (μ A ⨂ B)])
         (CRel.SubsType (G.le' S1) hΓ) (by simpa using (T1.le' (S.trans S1)))
       simpa using h
-    have hWopen : 1 ⊢ (A.sub (α₀ ⨂ B)) ∷type :=
+    have hWopen : 1 ⊢ (A.sub (α₀ ⨂ B)) ⦂type :=
       WFA.weaken.sub (Typ.Wf.prod (Typ.Wf.var (n := 1) (by omega)) (WFB.mono (by omega)))
-    have TT : Term.recur B (s.subs γ 1) v.val ∈ T⟦B⟧ε2 := by
-      have hrec : Term.recur B (s.subs γ 1) v.val ∈ T'⟦B⟧(LRelOf.mu A ρ0 :: ρ0)#ε2 := by
+    have TT : Term.recur A B (s.subs γ 1) v.val ∈ T⟦B⟧ε2 := by
+      have hrec : Term.recur A B (s.subs γ 1) v.val ∈ T'⟦B⟧(LRelOf.mu A ρ0 :: ρ0)#ε2 := by
         refine TRel.recur WFA WFB Tssub ?_ ?_
         · -- the scrutinee value, at the var-0 relation over the µ-entry
           intro ε3 S2
@@ -267,15 +225,14 @@ theorem fund_prop {σ : Store} : Γ ⊢[Δ, σ.now.type] t ∷ A → (∀ B ∈ 
           rw [hsub]
           exact h.type_closed WFB
       exact (hrec (Env.refl ε2)).type_closed WFB
-    exact TRel.recur_val R U TT
+    exact TRel.recur_val R TT
 
 
 
 
-/- Two auxiliary lemmas to prove the final version of the fundamental
-property for closed terms. -/
+/- Auxiliary lemmas for the fundamental property for closed terms. -/
 
-lemma fund_prop_aux {σ : Store} : η = σ.now → ⊢[Δ, η.type] t ∷ A →  HRel ε η →  (σ ⧸ Δ).le ε → t ∈ T⟦A⟧ε  := by
+lemma fund_prop_aux {σ : Store} : η = σ.now → ⊢[Δ, η.type] t ⦂ A →  HRel ε η →  (σ ⧸ Δ).le ε → t ∈ T⟦A⟧ε  := by
   intros E H T S
   rw[E] at *
   suffices H : t.subs [] 0 ∈ T⟦A⟧ε by
@@ -286,13 +243,12 @@ lemma fund_prop_aux {σ : Store} : η = σ.now → ⊢[Δ, η.type] t ∷ A → 
 
 
 
-lemma IsHeap.HRel_Sub : ⊢[Δ] η ∷now → η.le σ.now → HRel (σ ⧸ Δ) η := by
+lemma IsHeap.HRel_Sub : ⊢[Δ] η ⦂now → η.le σ.now → HRel (σ ⧸ Δ) η := by
   intros T
   revert σ
   induction T <;> intro σ S
   case nil => constructor
   case cons η N' A l hd a tl N T Hd Tl IH =>
-    simp at *
     have N : l ∉ ⟪ η, N' ⟫ := by
       intro L
       cases N with | cons N1 N2
@@ -329,10 +285,10 @@ lemma IsHeap.HRel_Sub : ⊢[Δ] η ∷now → η.le σ.now → HRel (σ ⧸ Δ) 
       simp
 
 ----------------------------------------------------------
--- Corollary 5.9: Fundamental property for closed terms --
+-- Corollary A.9: Fundamental property for closed terms --
 ----------------------------------------------------------
 
-theorem fund_prop_closed : ⊩{ε} t ∷ A →  t ∈ T⟦A⟧ε  := by
+theorem fund_prop_closed : ⊩{ε} t ⦂ A →  t ∈ T⟦A⟧ε  := by
   intros T
   apply fund_prop_aux (η := ε.now) (σ := ε.store) (Δ := ε.chans)
   . simp

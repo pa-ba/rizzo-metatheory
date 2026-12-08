@@ -65,9 +65,7 @@ lemma TRel.pr1 : t ∈ T⟦A ⨂ B⟧ ρ # ε → t.pr1 ∈ T⟦A⟧ ρ # ε := 
   obtain ⟨ v, ε2 , R , U ⟩ := h.elim
   vrel at U
   rcases U with ⟨v1, v2, E, U1 , U2⟩
-  have E' : v = MVal.pair v1 v2 := by
-    cases v; cases v1; cases v2; simpa [MVal.pair] using E
-  subst E'
+  subst E
   exact TRel.intro (Eval.pr1 R) U1
 
 lemma TRel.pr2 : t ∈ T⟦A ⨂ B⟧ ρ # ε → t.pr2 ∈ T⟦B⟧ ρ # ε := by
@@ -75,9 +73,7 @@ lemma TRel.pr2 : t ∈ T⟦A ⨂ B⟧ ρ # ε → t.pr2 ∈ T⟦B⟧ ρ # ε := 
   obtain ⟨ v, ε2 , R , U ⟩ := h.elim
   vrel at U
   rcases U with ⟨v1, v2, E, U1 , U2⟩
-  have E' : v = MVal.pair v1 v2 := by
-    cases v; cases v1; cases v2; simpa [MVal.pair] using E
-  subst E'
+  subst E
   exact TRel.intro (Eval.pr2 R) U2
 
 lemma TRel.case {t} :
@@ -90,31 +86,27 @@ lemma TRel.case {t} :
   have S' := R.incr
   vrel at U
   rcases U with ⟨ v' , E , U ⟩ |  ⟨ v' , E , U ⟩
-  · have E' : v = MVal.in1 v' := by
-      cases v; cases v'; simpa [MVal.in1] using E
-    subst E'
+  · subst E
     obtain ⟨ w, ε3 , R1 , U1 ⟩ := (h1 S' U).elim
     refine TRel.intro ?_ U1
     apply Eval.case1; apply R
     simpa [Term.sub] using R1
-  · have E' : v = MVal.in2 v' := by
-      cases v; cases v'; simpa [MVal.in2] using E
-    subst E'
+  · subst E
     obtain ⟨ w, ε3 , R2 , U2 ⟩ := (h2 S' U).elim
     refine TRel.intro ?_ U2
     apply Eval.case2; apply R
     simpa [Term.sub] using R2
 
 lemma TRel.fix :
-    ⊢{ε} s ∷ A.substAll ρ.types →
+    ⊢{ε} s ⦂ A.substAll ρ.types →
     s = fix t →
-    (∀ v p , ⟨v,p⟩ ∈ V⟦□ A⟧ρ#ε → t.sub v ∈ T⟦A⟧ ρ # ε) →
+    (∀ v p , ⟨v,p⟩ ∈ V⟦Ⓐ A⟧ρ#ε → t.sub v ∈ T⟦A⟧ ρ # ε) →
     s ∈ T⟦A⟧ρ # ε := by
   intros T E P
   subst E
   cases T with | fix hA T
   let v : MVal := delay t.fix
-  have V : v ∈ V⟦□ A⟧ ρ # ε := by
+  have V : v ∈ V⟦Ⓐ A⟧ ρ # ε := by
       simp only [_root_.VRel, v]
       constructor
       constructor
@@ -123,11 +115,11 @@ lemma TRel.fix :
   obtain ⟨ vU, ε2, R, U ⟩ := (P v.val v.prop V).elim
   refine TRel.intro ?_ U
   unfold v at R
-  constructor; simpa [Term.sub] using R
+  constructor; simpa [Term.sub, MVal.delay] using R
 
-lemma TRel.sig : A.Wf ρ.length → LRelSubs.Kripke ρ → t ∈ T'⟦A⟧ρ#ε → t' ∈ T'⟦◯ A.sig⟧ρ#ε →
+lemma TRel.sig : LRelSubs.Kripke ρ → t ∈ T'⟦A⟧ρ#ε → t' ∈ T'⟦Ⓔ A.sig⟧ρ#ε →
     Term.sig (A.substAll ρ.types) t t' ∈ T'⟦A.sig⟧ρ#ε := by
-  intros W WS IH1 IH2 ε1 S
+  intros WS IH1 IH2 ε1 S
   obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 S).elim
   have S1 := Eval.incr R1
   obtain ⟨ w, ε3 , R2 , U2 ⟩ := (IH2 (S.trans S1)).elim
@@ -158,7 +150,7 @@ lemma TRel.head : t ∈ T⟦A.sig⟧ρ#ε → t.head ∈ T⟦A⟧ρ#ε := by
   exact TRel.intro (Eval.head R L) U
 
 lemma TRel.appE :
-    t ∈ T'⟦□ (A ⟶ B)⟧ρ#ε → t' ∈ T'⟦◯ A⟧ρ#ε → t.appE t' ∈ T'⟦◯ B⟧ρ#ε := by
+    t ∈ T'⟦Ⓐ (A ⟶ B)⟧ρ#ε → t' ∈ T'⟦Ⓔ A⟧ρ#ε → t.appE t' ∈ T'⟦Ⓔ B⟧ρ#ε := by
   intros IH1 IH2 ε1 S
   obtain ⟨ v, ε2 , R1 , U1 ⟩ := (IH1 S).elim
   vrel at U1
@@ -171,16 +163,7 @@ lemma TRel.appE :
   vrel
   exact HasType.appE U1' U2
 
-lemma VRel.appE :  LRelSubs.Kripke ρ →
-    ⟨v,p⟩ ∈ V⟦□ (A ⟶ B)⟧ρ#ε → ⟨w,q⟩ ∈ V⟦◯ A⟧ρ#ε → ⟨v.appE w, r⟩ ∈ V⟦◯ B⟧ρ#ε := by
-  intros WS IH1 IH2
-  apply TRel'.VRel WS at IH1
-  apply TRel'.VRel WS at IH2
-  apply TRel.appE IH1 at IH2
-  apply TRel.fromTRel' at IH2
-  apply VRel.IsValue_TRel IH2
-
-lemma TRel.tail {A : Typ} : t ∈ T'⟦A.sig⟧ρ#ε → t.tail ∈ T'⟦◯ A.sig⟧ρ#ε := by
+lemma TRel.tail {A : Typ} : t ∈ T'⟦A.sig⟧ρ#ε → t.tail ∈ T'⟦Ⓔ A.sig⟧ρ#ε := by
   intros IH ε1 S
   obtain ⟨ v, ε2 , R , U ⟩ := (IH S).elim
   vrel at U
@@ -190,13 +173,6 @@ lemma TRel.tail {A : Typ} : t ∈ T'⟦A.sig⟧ρ#ε → t.tail ∈ T'⟦◯ A.s
   constructor; constructor
   rw[Heap.type_lookup]; simp
   exists s
-
-lemma VRel.tail {A : Typ} : LRelSubs.Kripke ρ → ⟨v,p⟩ ∈ V⟦A.sig⟧ρ#ε → ⟨v.tail, q⟩ ∈ V⟦◯ A.sig⟧ρ#ε := by
-  intros WS IH
-  apply TRel'.VRel WS at IH
-  apply TRel.tail at IH
-  apply TRel.fromTRel' at IH
-  apply VRel.IsValue_TRel IH
 
 ----------------------------------------------------------------------
 -- Eval-surgery helpers                                              --
@@ -234,17 +210,15 @@ lemma TRel.app_lam_value {D ρ} {body : Term} {x : MVal} {ε} :
 -- Signal map (`smap`)                                               --
 ----------------------------------------------------------------------
 
-/-- Mapping a function over a signal, two-environment form (the `sig`
-case of the functorial-map lemma): the map function sends heads at `A`
-over `ρin` into `B` over `ρout`; the mapped signal is then a signal of
-`B` over `ρout`. -/
+/-- `smap` of a function from `A` over `ρin` to `B` over `ρout` maps a signal
+of `A` to a signal of `B`. -/
 lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
     {mf} {mfv x : MVal} :
     LRelSubs.Kripke ρin → LRelSubs.Kripke ρout →
     ρin.Closed → ρout.Closed →
     A.Wf ρin.length → B.Wf ρout.length →
     (∀ {ε'}, ε.le ε' → (mf, ε') ⇓ (mfv, ε')) →
-    ⊢{ε} mfv.val ∷ A.substAll ρin.types ⟶ B.substAll ρout.types →
+    ⊢{ε} mfv.val ⦂ A.substAll ρin.types ⟶ B.substAll ρout.types →
     (∀ {ε' t} {y : MVal}, ε.le ε' → (t, ε') ⇓ (y, ε') →
         y ∈ V⟦A⟧ρin#ε' → mfv.val.app t ∈ T⟦B⟧ρout#ε') →
     x ∈ V⟦A.sig⟧ρin#ε →
@@ -255,7 +229,7 @@ lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
   have hBcl : (B.substAll ρout.types).Closed :=
     Typ.substAll_Wf_closed (by simpa using hB) hρout.types
   have Tsmap : ⊢{ε} Term.smap (B.substAll ρout.types)
-      ∷ (A.substAll ρin.types ⟶ B.substAll ρout.types)
+      ⦂ (A.substAll ρin.types ⟶ B.substAll ρout.types)
         ⟶ (A.substAll ρin.types).sig ⟶ (B.substAll ρout.types).sig :=
     HasType.smap hAcl hBcl
   unfold Term.smap at Tsmap ⊢
@@ -272,7 +246,7 @@ lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
     List.length_singleton, Nat.lt_irrefl, List.get_eq_getElem, List.getElem_singleton,
     reduceDIte]
   apply TRel.fromTRel'
-  apply TRel.sig hB WSout
+  apply TRel.sig WSout
   · -- head: the map applied to the current head of `x`
     intro ε' Sub
     have hx' := VRel.kripke WSin hx Sub
@@ -281,10 +255,10 @@ lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
     have hll : Term.loc l = Term.loc l' := by rw [← hxl]; exact congrArg Subtype.val hxl'
     obtain rfl := (Term.loc.inj hll).symm
     exact hHead Sub (Eval.head (Eval.value IsMValue.loc) hs'l) hs'head
-  · -- tail: a pure `◯`-typing leg through the empty environment
+  · -- tail: a pure `Ⓔ`-typing leg through the empty environment
     have conv : ∀ {X Y : Typ} {ρ₁ ρ₂ : LRelSubs} {t : Term},
         X.substAll ρ₁.types = Y.substAll ρ₂.types →
-        t ∈ T'⟦◯ X⟧ρ₁#ε → t ∈ T'⟦◯ Y⟧ρ₂#ε := by
+        t ∈ T'⟦Ⓔ X⟧ρ₁#ε → t ∈ T'⟦Ⓔ Y⟧ρ₂#ε := by
       intro X Y ρ₁ ρ₂ t hXY h ε1 S
       obtain ⟨v, ε2, R, V⟩ := (h S).elim
       refine TRel.intro R ?_
@@ -297,7 +271,7 @@ lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
       (B := (B.substAll ρout.types).sig)
     · refine TRel'.VRel LRelSubs.Kripke.nil
         (show (⟨_, IsMValue.delay⟩ : MVal) ∈
-          V⟦□ ((A.substAll ρin.types).sig ⟶ (B.substAll ρout.types).sig)⟧ρ0#ε from ?_)
+          V⟦Ⓐ ((A.substAll ρin.types).sig ⟶ (B.substAll ρout.types).sig)⟧ρ0#ε from ?_)
       vrel
       simp only [Typ.substAll, LRelSubs.types_nil, Typ.substAll_nil]
       exact HasType.delay (HasType.sub Tmfv Tsmap)
@@ -306,217 +280,16 @@ lemma VRel.smap_full {A B : Typ} {ρin ρout} {ε : Env}
         (by simp only [Typ.substAll, LRelSubs.types_nil, Typ.substAll_nil])
         (TRel.tail (TRel'.VRel WSin hx))
 
---------------------------------------------
--- Term-level plumbing for the N-ary fmap --
---------------------------------------------
-
-lemma Typ.funcsTo_substAll : ∀ {Ss Cs T D},
-    (Typ.funcsTo Ss Cs T).substAll D
-      = Typ.funcsTo (Ss.map (·.substAll D)) (Cs.map (·.substAll D)) (T.substAll D) := by
-  intro Ss
-  induction Ss with
-  | nil => intro Cs T D; rfl
-  | cons S Ss' ih =>
-      intro Cs T D
-      cases Cs with
-      | nil => rfl
-      | cons C Cs' => simp only [Typ.funcsTo, Typ.substAll, List.map_cons]; rw [ih]
-
--- `Term.nlam` is injective in its body argument.
-lemma Term.nlam_inj : ∀ {m t t'}, Term.nlam m t = Term.nlam m t' → t = t' := by
-  intro m
-  induction m with
-  | zero => intro t t' h; exact h
-  | succ k ih => intro t t' h; exact ih (Term.lam.inj h)
-
-lemma Term.nlam_lam_inj {m a b} :
-    Term.nlam m (Term.lam a) = Term.nlam m (Term.lam b) → a = b :=
-  fun h => Term.lam.inj (Term.nlam_inj h)
-
--- `Term.fmap A Cs` is `nlam`-headed; expose its under-the-lambdas body.
--- (`Term.fmap` is recursive on `A`, so `isDefEq` will not unfold it for an
--- abstract `A`, but the equational lemma does.)
-lemma Term.fmap_nlam (A : Typ) (Cs : List Typ) :
-    ∃ b, Term.fmap A Cs = Term.nlam Cs.length (Term.lam b) := by
-  unfold Term.fmap; exact ⟨_, rfl⟩
-
--- Substitution-composition for closed-entry substitutions: substituting `γ` at
--- offset `i+1` and then a single `s` at offset `i` equals one substitution of
--- `s :: γ` at offset `i`.
-lemma Term.subs_subs_closed {γ : List Term} {s} :
-    (∀ g ∈ γ, ∀ (σ : Subs) (k : Nat), g.subs σ k = g) →
-    ∀ {t : Term} {i}, (t.subs γ (i+1)).subs [s] i = t.subs (s :: γ) i := by
-  intro hγ t
-  induction t <;> intro i
-  case var x =>
-    by_cases h1 : x < i + 1
-    · rw [show (Term.var x).subs γ (i+1) = Term.var x from by simp only [Term.subs, dif_pos h1]]
-      by_cases h2 : x < i
-      · simp only [Term.subs, dif_pos h2]
-      · have hxi : x = i := by omega
-        subst hxi
-        rw [show (Term.var x).subs [s] x = s from by
-              simp only [Term.subs, dif_neg (Nat.lt_irrefl x)]
-              rw [dif_pos (show x - x < [s].length by simp)]; simp [List.get_eq_getElem],
-            show (Term.var x).subs (s :: γ) x = s from by
-              simp only [Term.subs, dif_neg (Nat.lt_irrefl x)]
-              rw [dif_pos (show x - x < (s :: γ).length by simp)]; simp [List.get_eq_getElem]]
-    · by_cases h3 : x - (i + 1) < γ.length
-      · rw [show (Term.var x).subs γ (i+1) = γ.get ⟨x - (i+1), h3⟩ from by
-              simp only [Term.subs, dif_neg h1, dif_pos h3],
-            hγ _ (List.get_mem _ _),
-            show (Term.var x).subs (s :: γ) i = γ.get ⟨x - (i+1), h3⟩ from by
-              simp only [Term.subs, dif_neg (show ¬ x < i by omega)]
-              rw [dif_pos (show x - i < (s :: γ).length by simp only [List.length_cons]; omega)]
-              simp [List.get_eq_getElem, show x - i = (x - (i+1)) + 1 by omega,
-                List.getElem_cons_succ]]
-      · rw [show (Term.var x).subs γ (i+1) = Term.var x from by
-              simp only [Term.subs, dif_neg h1, dif_neg h3],
-            show (Term.var x).subs [s] i = Term.var x from by
-              simp only [Term.subs, dif_neg (show ¬ x < i by omega)]
-              rw [dif_neg (show ¬ x - i < [s].length by simp; omega)],
-            show (Term.var x).subs (s :: γ) i = Term.var x from by
-              simp only [Term.subs, dif_neg (show ¬ x < i by omega)]
-              rw [dif_neg (show ¬ x - i < (s :: γ).length by simp only [List.length_cons]; omega)]]
-  all_goals (simp only [Term.subs]; try (congr 1 <;> simp_all))
-
--- Inversion of `HasType.nlam_funcsTo`: a `fmap`-shaped value `nlam (lam body)`
--- typed at `funcsTo Ss Cs (Sx ⟶ Tx)` exposes its body typed in the peeled
--- context (the `m` function binders, reversed, plus the value binder `Sx`).
-lemma HasType.nlam_funcsTo_inv {H Δ} :
-    ∀ {Ss Cs : List Typ} {body Sx Tx Γ},
-    Ss.length = Cs.length →
-    Γ ⊢[Δ, H] Term.nlam Cs.length (Term.lam body) ∷ Typ.funcsTo Ss Cs (Sx ⟶ Tx) →
-    (Sx :: (List.zipWith (fun S C => S ⟶ C) Ss Cs).reverse ++ Γ) ⊢[Δ, H] body ∷ Tx := by
-  intro Ss
-  induction Ss with
-  | nil =>
-      intro Cs body Sx Tx Γ hlen hb
-      cases Cs with
-      | nil =>
-          simp only [Term.nlam, Typ.funcsTo] at hb
-          cases hb with | lam _ hb => simpa using hb
-      | cons => simp at hlen
-  | cons S Ss' ih =>
-      intro Cs body Sx Tx Γ hlen hb
-      cases Cs with
-      | nil => simp at hlen
-      | cons C Cs' =>
-          simp only [Term.nlam, Typ.funcsTo] at hb
-          cases hb with | lam _ hb =>
-          have := ih (by simpa using hlen) hb
-          simpa [List.zipWith_cons_cons, List.reverse_cons, List.append_assoc] using this
-
--- Append an element to the end of a `SubsType` (mirrors `List.concat`/snoc).
-lemma SubsType.snoc {H Δ} {γ : List Term} {Γ t A} :
-    ⊢C[Δ, H] γ ∷ Γ → (⊢[Δ, H] t ∷ A) → ⊢C[Δ, H] (γ ++ [t]) ∷ (Γ ++ [A]) := by
-  intro G hT
-  induction G with
-  | nil => exact SubsType.cons hT SubsType.nil
-  | cons hh _ ih => exact SubsType.cons hh ih
-
--- The reversed list of fmap function-VALUES is a well-typed substitution for the
--- reversed `funcsTo` context, given each value is typed at its `Ssᵢ ⟶ Csᵢ`.
-lemma SubsType.of_fns {H Δ} :
-    ∀ {Ss Cs : List Typ} {fns : List MVal},
-    Ss.length = Cs.length → fns.length = Cs.length →
-    (∀ i (hiS : i < Ss.length) (hiC : i < Cs.length) (hif : i < fns.length),
-        (⊢[Δ, H] (fns[i]'hif).val ∷ Ss[i]'hiS ⟶ Cs[i]'hiC)) →
-    ⊢C[Δ, H] (fns.reverse.map Subtype.val) ∷ (List.zipWith (fun S C => S ⟶ C) Ss Cs).reverse := by
-  intro Ss
-  induction Ss with
-  | nil =>
-      intro Cs fns hlen hflen _
-      cases Cs with
-      | nil => cases fns with
-        | nil => exact SubsType.nil
-        | cons => simp at hflen
-      | cons => simp at hlen
-  | cons S Ss' ih =>
-      intro Cs fns hlen hflen hg
-      cases Cs with
-      | nil => simp at hlen
-      | cons C Cs' =>
-          cases fns with
-          | nil => simp at hflen
-          | cons f fns' =>
-              simp only [List.zipWith_cons_cons, List.reverse_cons, List.map_append, List.map_cons,
-                List.map_nil]
-              refine SubsType.snoc (ih (by simpa using hlen) (by simpa using hflen) ?_) ?_
-              · intro i hiS hiC hif
-                have := hg (i + 1) (by simp only [List.length_cons]; omega)
-                  (by simp only [List.length_cons]; omega) (by simp only [List.length_cons]; omega)
-                simpa using this
-              · have := hg 0 (by simp) (by simp) (by simp); simpa using this
-
--- Typing of the fmap-applied VALUE (the map function after its `|Cs|` function
--- arguments are supplied): `fmap A Cs` applied to `fns` β-reduces to
--- `lam (body.subs fns.reverse 1)`, which is typed `A.substAll Ss ⟶ A.substAll Cs`.
-lemma HasType.fmap_value_typed {H Δ} {A : Typ} {Ss Cs : List Typ}
-    {fns : List MVal} {body} :
-    A.Wf Cs.length → Ss.length = Cs.length →
-    (∀ S ∈ Ss, S.Closed) → (∀ C ∈ Cs, C.Closed) →
-    Term.fmap A Cs = Term.nlam Cs.length (Term.lam body) →
-    fns.length = Cs.length →
-    (∀ i (hiS : i < Ss.length) (hiC : i < Cs.length) (hif : i < fns.length),
-        (⊢[Δ, H] (fns[i]'hif).val ∷ Ss[i]'hiS ⟶ Cs[i]'hiC)) →
-    (⊢[Δ, H] Term.lam (body.subs (fns.reverse.map Subtype.val) 1) ∷
-      (A.substAll Ss ⟶ A.substAll Cs)) := by
-  intro hWf hSlen hSc hCc hbody hflen hfns
-  have Tg : (⊢[Δ, H] Term.fmap A Cs ∷
-      Typ.funcsTo Ss Cs (A.substAll Ss ⟶ A.substAll Cs)) := HasType.fmap hWf hSlen hSc hCc
-  rw [hbody] at Tg
-  have Tbody := HasType.nlam_funcsTo_inv hSlen Tg
-  apply HasType.lam (Typ.substAll_Wf_closed (by rw [hSlen]; exact hWf) hSc)
-  have := HasType.subs (Γ := [A.substAll Ss]) (SubsType.of_fns hSlen hflen hfns)
-    (by simpa using Tbody)
-  simpa using this
-
--- Operational multi-β peeling for the `fmap` value: applying the `nlam`-headed
--- body to its function values peels the `|fns|` function lambdas, leaving the
--- value lambda with the (reversed) functions substituted at offset `1`.
-lemma Eval.apps_nlam : ∀ {fns : List MVal} {body ε hd},
-    (∀ fn ∈ fns, ∀ (σ : Subs) (k : Nat), fn.val.subs σ k = fn.val) →
-    (hd, ε) ⇓ (⟨Term.nlam fns.length (Term.lam body), IsMValue.nlam_lam⟩, ε) →
-    (hd.apps (fns.map Subtype.val), ε)
-      ⇓ (⟨Term.lam (body.subs (fns.reverse.map Subtype.val) 1), IsMValue.lam⟩, ε) := by
-  intro fns
-  induction fns with
-  | nil =>
-      intro body ε hd hfcl Rhd
-      simp only [Term.nlam, List.map_nil, Term.apps, List.reverse_nil,
-        Subs.empty] at Rhd ⊢
-      exact Rhd
-  | cons fn fns' ih =>
-      intro body ε hd hfcl Rhd
-      simp only [List.map_cons, Term.apps]
-      have hlen' : (fns'.reverse.map Subtype.val).length = fns'.length := by simp
-      have hbeq : body.subs ((fn :: fns').reverse.map Subtype.val) 1
-            = (body.subs [fn.val] (fns'.length + 1)).subs (fns'.reverse.map Subtype.val) 1 := by
-        rw [List.reverse_cons, List.map_append, List.map_cons, List.map_nil,
-          ← Term.subs_one_append (hfcl fn (by simp))
-            (δ := fns'.reverse.map Subtype.val) (j := 1), hlen', Nat.add_comm 1 fns'.length]
-      rw [hbeq]
-      refine ih (body := body.subs [fn.val] (fns'.length + 1))
-        (fun f hf => hfcl f (List.mem_cons_of_mem _ hf)) ?_
-      refine Eval.app Rhd (Eval.value fn.2) ?_
-      rw [show (Term.nlam fns'.length (Term.lam body)).sub fn.val
-            = Term.nlam fns'.length (Term.lam (body.subs [fn.val] (fns'.length + 1))) by
-          simp only [Term.sub, Term.subs_nlam, Term.subs, Nat.zero_add]]
-      exact Eval.value IsMValue.nlam_lam
-
--- Applying `fmap F Cs'` via `apps` to its function values and then to an
--- argument that evaluates to `y` lands wherever the peeled body-substitution
--- lands.  Lets a peeled recursive hypothesis discharge `apps`-application
--- forms produced by the `fmap` constructor cases.
-lemma TRel.fmap_apps_app {F Cs'} {fns : List MVal} {body}
+-- `fmap F Ss' Cs'` applied to its function values and an argument evaluating to
+-- `y` is related wherever its body with those substituted is.
+lemma TRel.fmap_apps_app {F Ss' Cs'} {fns : List MVal} {body}
     {y : MVal} {tgt ρ ε ε' t} :
-    Term.fmap F Cs' = Term.nlam Cs'.length (Term.lam body) →
+    Term.fmap F Ss' Cs' = Term.nlam Cs'.length (Term.lam body) →
     fns.length = Cs'.length →
     (∀ fn ∈ fns, ∀ (σ : Subs) (k : Nat), fn.val.subs σ k = fn.val) →
     (t, ε) ⇓ (y, ε') →
     body.subs (y.val :: fns.reverse.map Subtype.val) 0 ∈ T⟦tgt⟧ ρ # ε' →
-    ((Term.fmap F Cs').apps (fns.map Subtype.val)).app t ∈ T⟦tgt⟧ ρ # ε := by
+    ((Term.fmap F Ss' Cs').apps (fns.map Subtype.val)).app t ∈ T⟦tgt⟧ ρ # ε := by
   intro hbody hflen hfcl Rt h
   have hσ : ∀ g ∈ fns.reverse.map Subtype.val, ∀ (σ : Subs) (k : Nat), g.subs σ k = g := by
     intro g hg σ k
@@ -527,20 +300,17 @@ lemma TRel.fmap_apps_app {F Cs'} {fns : List MVal} {body}
   rw [hbody, ← hflen]
   refine TRel.intro (Eval.app (Eval.apps_nlam hfcl (Eval.value IsMValue.nlam_lam)) Rt ?_) Vw
   simp only [Term.sub]
-  rw [Term.subs_subs_closed hσ]
+  rw [Term.subs_subs_closed (fun g hg => Term.Closed.of_subs (hσ g hg))]
   exact Rw
 
--- Value-level counterpart of `HasType.nlam_funcsTo` over an arbitrary
--- well-formed semantic environment: to place `nlam m (lam body)` in
--- `V⟦funcsTo Ss Cs (Sx ⟶ Tx)⟧ρ`, peel the `m` function arguments and the value
--- argument; the body must relate at `Tx` once the value and the reversed
--- function list are substituted in.  The typing hypothesis is at the
--- *collapsed* `funcsTo` type, matching what the `arr` case of `VRel` stores.
+-- Value-level `HasType.nlam_funcsTo`: `nlam m (lam body)` is in
+-- `V⟦funcsTo Ss Cs (Sx ⟶ Tx)⟧ρ` if the body, with related functions and value
+-- substituted, is related at `Tx`.
 lemma VRel.nlam_funcsTo_env {ρ} (WS : LRelSubs.Kripke ρ) :
     ∀ {Ss Cs : List Typ} {body Sx Tx ε m},
     m = Cs.length →
     Ss.length = Cs.length →
-    ⊢{ε} Term.nlam m (Term.lam body) ∷ (Typ.funcsTo Ss Cs (Sx ⟶ Tx)).substAll ρ.types →
+    ⊢{ε} Term.nlam m (Term.lam body) ⦂ (Typ.funcsTo Ss Cs (Sx ⟶ Tx)).substAll ρ.types →
     (∀ {ε'} (fns : List MVal) (x : MVal), ε.le ε' → fns.length = Cs.length →
         (∀ i (hiS : i < Ss.length) (hiC : i < Cs.length) (hif : i < fns.length),
             fns[i] ∈ V⟦Ss[i]'hiS ⟶ Cs[i]'hiC⟧ ρ # ε') →
@@ -556,7 +326,7 @@ lemma VRel.nlam_funcsTo_env {ρ} (WS : LRelSubs.Kripke ρ) :
       cases Cs with
       | cons => simp at hlen
       | nil =>
-          simp only [Term.nlam, Typ.funcsTo] at T
+          simp only [Typ.funcsTo] at T
           show MVal.lam body ∈ V⟦Sx ⟶ Tx⟧ ρ # ε
           vrel
           refine ⟨T, body, rfl, ?_⟩
@@ -573,18 +343,17 @@ lemma VRel.nlam_funcsTo_env {ρ} (WS : LRelSubs.Kripke ρ) :
           show MVal.lam (Term.nlam Cs'.length (Term.lam body))
               ∈ V⟦(S ⟶ C) ⟶ Typ.funcsTo Ss' Cs' (Sx ⟶ Tx)⟧ ρ # ε
           vrel
-          refine ⟨by simpa [Typ.funcsTo, Term.nlam, List.length_cons] using T, _, rfl, ?_⟩
+          refine ⟨by simpa [Typ.funcsTo, Term.nlam, List.length_cons, MVal.lam] using T, _, rfl, ?_⟩
           intro ε' hsub f0 Vf0
           have Vf0' : f0 ∈ V⟦S ⟶ C⟧ ρ # ε' := by
             vrel
             exact Vf0
-          have Tf0 : ⊢{ε'} f0.val ∷ (S ⟶ C).substAll ρ.types := Vf0.1
+          have Tf0 : ⊢{ε'} f0.val ⦂ (S ⟶ C).substAll ρ.types := Vf0.1
           have Tbody : [(S ⟶ C).substAll ρ.types] ⊢{ε'}
-              Term.nlam Cs'.length (Term.lam body) ∷ (Typ.funcsTo Ss' Cs' (Sx ⟶ Tx)).substAll ρ.types := by
-            have := (HasType.lam_inv (by simpa [Term.nlam, Typ.funcsTo, List.length_cons] using T)).le' hsub
-            simpa [Term.nlam] using this
+              Term.nlam Cs'.length (Term.lam body) ⦂ (Typ.funcsTo Ss' Cs' (Sx ⟶ Tx)).substAll ρ.types := by
+            exact (HasType.lam_inv T).le' hsub
           have Tsub : ⊢{ε'} Term.nlam Cs'.length (Term.lam (body.subs [f0.val] (Cs'.length + 1)))
-              ∷ (Typ.funcsTo Ss' Cs' (Sx ⟶ Tx)).substAll ρ.types := by
+              ⦂ (Typ.funcsTo Ss' Cs' (Sx ⟶ Tx)).substAll ρ.types := by
             have := HasType.sub Tf0 Tbody
             rwa [show (Term.nlam Cs'.length (Term.lam body)).sub f0.val
                   = Term.nlam Cs'.length (Term.lam (body.subs [f0.val] (Cs'.length + 1))) by
@@ -624,9 +393,8 @@ lemma rangeVar_map_substAll (Fs : List Typ) :
     simp only [List.getElem_map, List.getElem_range, Typ.substAll, List.getD_eq_getElem?_getD,
                List.getElem?_eq_getElem h2, Option.getD_some]
 
--- Substituting a shifted type along a list with one extra entry at the shift
--- position skips that entry (the type-level "dead environment entry" lemma;
--- the relation-level counterpart is `VRel.shift_insert`).
+-- Substituting a shifted type along a list with an extra entry at the shift
+-- position skips that entry.
 lemma Typ.substAll_shift_insert : ∀ {A : Typ} {c} {L1 L2 : List Typ} {X},
     c = L1.length → A.Wf (L1.length + L2.length) →
     (A.shift c).substAll (L1 ++ X :: L2) = A.substAll (L1 ++ L2) := by
@@ -660,10 +428,10 @@ lemma Typ.substAll_shift_insert : ∀ {A : Typ} {c} {L1 L2 : List Typ} {X},
       subst hc
       simp only [Typ.shift]
       by_cases hi : i < L1.length
-      · simp only [if_pos hi, Typ.substAll, List.getD_eq_getElem?_getD,
+      · simp only [ite_eq_left hi, Typ.substAll, List.getD_eq_getElem?_getD,
           List.getElem?_append_left hi]
       · have hlt : i - L1.length < L2.length := by omega
-        simp only [if_neg hi, Typ.substAll, List.getD_eq_getElem?_getD,
+        simp only [ite_eq_right hi, Typ.substAll, List.getD_eq_getElem?_getD,
           List.getElem?_append_right (show L1.length ≤ i + 1 by omega),
           List.getElem?_append_right (show L1.length ≤ i by omega),
           show i + 1 - L1.length = (i - L1.length) + 1 by omega,
@@ -681,9 +449,7 @@ lemma Typ.substAll_shift_insert : ∀ {A : Typ} {c} {L1 L2 : List Typ} {X},
                 exact h),
           List.map_append, List.cons_append]
 
-/-- Iterated `shift 0`: `Typ.shiftN p Y` raises every free variable of
-`Y` by `p` — the form a type written over a suffix environment takes
-when it sits below a prefix of `p` entries. -/
+/-- Iterated `shift 0`: raises every free variable of `Y` by `p`. -/
 def Typ.shiftN (p : Nat) (Y : Typ) : Typ :=
   match p with
   | 0 => Y
@@ -719,9 +485,8 @@ lemma Typ.shiftN_substAll_append : ∀ {Ds : List Typ} {Y : Typ} {L : List Typ},
       rw [List.length_cons, Typ.shiftN_succ, List.cons_append, h]
       exact ih hY
 
-/-- Relation-level dead-entry lemma: an entry inserted at position
-`Δ.length` is invisible to (the shift at that cutoff of) a type that does
-not mention it. -/
+/-- An entry inserted at position `Δ.length` is invisible to a type shifted
+at that cutoff. -/
 lemma VRel.shift_insert : ∀ {A : Typ} {Δ ρt : LRelSubs} {s ε v},
     A.Wf (Δ.length + ρt.length) →
     (v ∈ V⟦A.shift Δ.length⟧(Δ ++ s :: ρt)#ε ↔ v ∈ V⟦A⟧(Δ ++ ρt)#ε) := by
@@ -753,12 +518,12 @@ lemma VRel.shift_insert : ∀ {A : Typ} {Δ ρt : LRelSubs} {s ε v},
       exact ⟨fun h => VRel.type_closed h1 h, fun h => VRel.type_closed h1 h⟩
   | delayA B _ =>
       intro Δ ρt s ε v hW
-      have hCcl : (□ B).Closed := by cases hW with | delayA h => exact .delayA h
+      have hCcl : (Ⓐ B).Closed := by cases hW with | delayA h => exact .delayA h
       rw [Typ.shift_closed hCcl]
       exact ⟨VRel.type_closed hCcl, VRel.type_closed hCcl⟩
   | delayE B _ =>
       intro Δ ρt s ε v hW
-      have hCcl : (◯ B).Closed := by cases hW with | delayE h => exact .delayE h
+      have hCcl : (Ⓔ B).Closed := by cases hW with | delayE h => exact .delayE h
       rw [Typ.shift_closed hCcl]
       exact ⟨VRel.type_closed hCcl, VRel.type_closed hCcl⟩
   | chan B _ =>
@@ -780,10 +545,10 @@ lemma VRel.shift_insert : ∀ {A : Typ} {Δ ρt : LRelSubs} {s ε v},
       cases hW with | var hi =>
       simp only [Typ.shift]
       by_cases hic : i < Δ.length
-      · rw [if_pos hic]
+      · rw [ite_eq_left hic]
         vrel
         rw [List.getElem?_append_left hic, List.getElem?_append_left hic]
-      · rw [if_neg hic]
+      · rw [ite_eq_right hic]
         vrel
         rw [List.getElem?_append_right (show Δ.length ≤ i + 1 by omega),
             List.getElem?_append_right (show Δ.length ≤ i by omega),
@@ -826,8 +591,7 @@ lemma VRel.shift_insert : ∀ {A : Typ} {Δ ρt : LRelSubs} {s ε v},
       simp only [Typ.shift]
       rw [VRel.mu_def, VRel.mu_def, hq]
 
-/-- Iterated dead-entry elimination: a type written over the suffix `ρt`,
-shifted past an entire prefix `Δ`, ignores the prefix. -/
+/-- A type over the suffix `ρt`, shifted past the prefix `Δ`, ignores `Δ`. -/
 lemma VRel.shiftN_insert : ∀ {Δ ρt : LRelSubs} {Y : Typ} {ε v},
     Y.Wf ρt.length →
     (v ∈ V⟦Typ.shiftN Δ.length Y⟧(Δ ++ ρt)#ε ↔ v ∈ V⟦Y⟧ρt#ε) := by
@@ -853,16 +617,7 @@ lemma Typ.range'_var_shift : ∀ {m k},
   | zero => intro k; rfl
   | succ m ih =>
       intro k
-      simp only [List.range'_succ, List.map_cons, ih, Typ.shift, if_neg (Nat.not_lt_zero k)]
-
--- A closed list is unaffected by `shift`.
-lemma map_shift_closed {L : List Typ} :
-    (∀ E ∈ L, E.Closed) → L.map (Typ.shift 0) = L := by
-  intro h
-  conv_rhs => rw [← List.map_id L]
-  apply List.map_congr_left
-  intro E hE
-  exact Typ.shift_closed (h E hE)
+      simp only [List.range'_succ, List.map_cons, ih, Typ.shift, ite_eq_right (Nat.not_lt_zero k)]
 
 -- Substituting the identity-variable prefix along `Fs` yields the prefix of `Fs`.
 lemma rangeVar_map_substAll_take {c} {Fs : List Typ} :
@@ -890,9 +645,7 @@ lemma rangeVar'_map_substAll_drop {c m} {Fs : List Typ} :
       Typ.substAll, List.getD_eq_getElem?_getD,
       List.getElem?_eq_getElem (show c + j < Fs.length by omega), Option.getD_some]
 
--- Composing the open-slot internalization list with a tail substitution
--- `Ds ++ L`: the prefix collapses into `Ds`, the (shifted) slot skips `Ds`
--- and composes into `Y.substAll L`, the suffix collapses into `L`.
+-- The internalization list composed with `Ds ++ L` is `Ds ++ Y.substAll L :: L`.
 lemma internalize_type_gen {C Y : Typ} {c m} {Ds L : List Typ} :
     C.Wf (c + 1 + m) → Y.Wf L.length → Ds.length = c → L.length = m →
     (C.substAll ((List.range c).map Typ.var
@@ -913,11 +666,8 @@ lemma internalize_type_gen {C Y : Typ} {c m} {Ds L : List Typ} :
       rangeVar'_map_substAll_drop (Fs := Ds ++ L) (by rw [List.length_append, hL]),
       List.take_left, List.drop_left]
 
-/-- Compositionality (open-slot mid-position internalization): a type
-`Y` written over the suffix `ρt`, substituted into the variable slot at
-position `Δ.length`, is interpreted exactly as the pushed semantic
-entry `⟨Y.substAll ρt.types, VRel Y ρt⟩`.  The µ-case is pure operator
-congruence (no strong induction, no monotonicity). -/
+/-- Compositionality: a type `Y` over `ρt` substituted into the variable at
+position `Δ.length` is interpreted as the entry `⟨Y.substAll ρt.types, VRel Y ρt⟩`. -/
 lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
     Δ.Closed → ρt.Closed → Y.Wf ρt.length →
     C.Wf (Δ.length + 1 + ρt.length) →
@@ -973,12 +723,12 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
         exact ⟨fun h => VRel.type_closed h1 h, fun h => VRel.type_closed h1 h⟩
   | delayA B _ =>
       intro Y Δ ρt ε v _ _ _ hC
-      have hCcl : (□ B).Closed := by cases hC with | delayA h => exact .delayA h
+      have hCcl : (Ⓐ B).Closed := by cases hC with | delayA h => exact .delayA h
       rw [Typ.substAll_closed hCcl]
       exact ⟨VRel.type_closed hCcl, VRel.type_closed hCcl⟩
   | delayE B _ =>
       intro Y Δ ρt ε v _ _ _ hC
-      have hCcl : (◯ B).Closed := by cases hC with | delayE h => exact .delayE h
+      have hCcl : (Ⓔ B).Closed := by cases hC with | delayE h => exact .delayE h
       rw [Typ.substAll_closed hCcl]
       exact ⟨VRel.type_closed hCcl, VRel.type_closed hCcl⟩
   | chan B _ =>
@@ -1006,7 +756,7 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
               ++ Typ.shiftN Δ.length Y
                 :: (List.range' Δ.length ρt.length).map Typ.var) = Typ.var i := by
           simp only [Typ.substAll, List.getD_eq_getElem?_getD, Typ.getElem?_rangeVar_append,
-                     if_pos hiΔ, Option.getD_some]
+                     ite_eq_left hiΔ, Option.getD_some]
         rw [hty]
         vrel
         rw [List.getElem?_append_left hiΔ, List.getElem?_append_left hiΔ]
@@ -1017,13 +767,13 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
                   :: (List.range' Δ.length ρt.length).map Typ.var)
               = Typ.shiftN Δ.length Y := by
             simp only [Typ.substAll, List.getD_eq_getElem?_getD, Typ.getElem?_rangeVar_append,
-                       if_neg (Nat.lt_irrefl Δ.length), Nat.sub_self,
+                       ite_eq_right (Nat.lt_irrefl Δ.length), Nat.sub_self,
                        List.getElem?_cons_zero, Option.getD_some]
           rw [hty]
           constructor
           · intro hv
             have hvY : v ∈ V⟦Y⟧ρt#ε := (VRel.shiftN_insert hYwf).mp hv
-            have T : ⊢{ε} v ∷ Y.substAll ρt.types :=
+            have T : ⊢{ε} v ⦂ Y.substAll ρt.types :=
               VRel.HasType_open hρtcl hYwf hvY
             vrel
             refine ⟨⟨Y.substAll ρt.types, VRel Y ρt⟩, ?_, T, hvY⟩
@@ -1042,7 +792,7 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
                 ++ Typ.shiftN Δ.length Y
                   :: (List.range' Δ.length ρt.length).map Typ.var) = Typ.var (i - 1) := by
             simp only [Typ.substAll, List.getD_eq_getElem?_getD, Typ.getElem?_rangeVar_append,
-                       if_neg hiΔ]
+                       ite_eq_right hiΔ]
             rw [show i - Δ.length = (i - Δ.length - 1) + 1 from by omega,
                 List.getElem?_cons_succ, List.getElem?_map, List.getElem?_range' hjm,
                 Option.map_some, Option.getD_some,
@@ -1076,7 +826,7 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
       have htypesR : (Δ ++ (⟨Y.substAll ρt.types, VRel Y ρt⟩ : LRelOf) :: ρt).types
           = Δ.types ++ (Y.substAll ρt.types) :: ρt.types := by
         rw [LRelSubs.types_append, LRelSubs.types_cons]
-      -- the pushed list is again of (open-slot) internalization shape
+      -- the pushed list again has internalization shape
       have hlist : Typ.var 0 :: ((List.range Δ.length).map Typ.var
             ++ Typ.shiftN Δ.length Y
               :: (List.range' Δ.length ρt.length).map Typ.var).map (Typ.shift 0)
@@ -1092,7 +842,6 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
             ++ Typ.shiftN (Δ.length + 1) Y
               :: (List.range' (Δ.length + 1) ρt.length).map Typ.var) :=
         congrArg (fun L => B.substAll L) hlist
-      -- the cons-label / entry-type equalities
       have hlabel : (B.substAll ((List.range (Δ.length + 1)).map Typ.var
             ++ Typ.shiftN (Δ.length + 1) Y
               :: (List.range' (Δ.length + 1) ρt.length).map Typ.var)).substAll
@@ -1100,7 +849,7 @@ lemma VRel.internalize : ∀ {C : Typ} {Y : Typ} {Δ ρt : LRelSubs} {ε v},
           = B.substAll (Typ.var 0
               :: (Δ ++ (⟨Y.substAll ρt.types, VRel Y ρt⟩ : LRelOf) :: ρt).types.map
                   (Typ.shift 0)) := by
-        rw [htypesL, htypesR, map_shift_closed hallcl, map_shift_closed hcl',
+        rw [htypesL, htypesR, Typ.map_shift_of_closed hallcl, Typ.map_shift_of_closed hcl',
             ← List.cons_append, ← List.cons_append]
         exact internalize_type_gen hB' (by simpa using hYwf) (by simp) (by simp)
       have hentry : (μ (B.substAll ((List.range (Δ.length + 1)).map Typ.var

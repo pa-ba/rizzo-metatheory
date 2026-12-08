@@ -9,10 +9,8 @@ open List
 -- Per-connective congruence                   --
 ------------------------------------------------
 
-/-! Transport a `VRel`/`TRel` membership across a change of type and
-environment that agrees component-wise.  The locality lemmas (`env_eq`,
-`shift_insert`, `internalize`) share these once the per-case type
-equalities are in hand. -/
+/-! Transport `VRel`/`TRel` membership across types and environments that
+agree component-wise. -/
 
 lemma TRel.congr_iff {A A' ρ ρ' ε t} :
     (∀ (ε' : Env) (w : MVal), w ∈ V⟦A⟧ρ#ε' ↔ w ∈ V⟦A'⟧ρ'#ε') →
@@ -76,8 +74,7 @@ lemma VRel.sig_congr {B B' : Typ} {ρ ρ' : LRelSubs} {ε v} :
 -- Locality in the semantic environment       --
 ------------------------------------------------
 
-/-- The relation `V⟦A⟧ρ` only depends on the first `k` entries of `ρ`
-when `A.Wf k`. -/
+/-- `V⟦A⟧ρ` depends only on the first `k` entries of `ρ` when `A.Wf k`. -/
 lemma VRel.env_eq : ∀ {A : Typ} {k} {ρ ρ' : LRelSubs} {ε v},
     A.Wf k → (∀ j, j < k → ρ[j]? = ρ'[j]?) →
     (v ∈ V⟦A⟧ρ#ε ↔ v ∈ V⟦A⟧ρ'#ε) := by
@@ -166,12 +163,30 @@ lemma TRel.type_closed : A.Closed → t ∈ T⟦A⟧ρ # ε → t ∈ T⟦A⟧ρ
 -- Monotonicity in the environment entries     --
 ------------------------------------------------
 
-/-- Monotonicity in the environment entries — *the* positivity lemma.
-Under the `Wf` discipline arrow domains are closed, so every variable
-occurrence is covariant and growing the entries grows the relation.
-This is what makes the µ-body operators monotone (`VRel.mu_unfold`). -/
-lemma VRel.mono_env : ∀ {A : Typ} {ρ ρ' ε v},
-    LRelSubs.Le ρ ρ' → A.Wf ρ.length →
+/-- Pointwise refinement at the positions `P` only: same length, and at `P`
+the same type and an included relation. -/
+def LRelSubs.LeOn (P : Nat → Prop) (ρ ρ' : LRelSubs) : Prop :=
+  ρ.length = ρ'.length ∧ ∀ k (s s' : LRelOf), P k → ρ[k]? = some s → ρ'[k]? = some s' →
+    s.type = s'.type ∧ ∀ ε v, s.rel ε v → s'.rel ε v
+
+lemma LRelSubs.LeOn.mono {P Q : Nat → Prop} {ρ ρ' : LRelSubs} (hPQ : ∀ k, P k → Q k)
+    (h : LRelSubs.LeOn Q ρ ρ') : LRelSubs.LeOn P ρ ρ' :=
+  ⟨h.1, fun k s s' hk => h.2 k s s' (hPQ k hk)⟩
+
+lemma LRelSubs.LeOn.types {P : Nat → Prop} {ρ ρ' : LRelSubs} (h : LRelSubs.LeOn P ρ ρ') :
+    ∀ k, P k → ρ.types[k]? = ρ'.types[k]? := by
+  intro k hk
+  simp only [LRelSubs.types, List.getElem?_map]
+  cases hs : ρ[k]? with
+  | none => rw [List.getElem?_eq_none_iff.mpr (h.1 ▸ List.getElem?_eq_none_iff.mp hs)]
+  | some s =>
+      obtain ⟨s', hs'⟩ : ∃ s', ρ'[k]? = some s' :=
+        ⟨_, List.getElem?_eq_getElem (h.1 ▸ (List.getElem?_eq_some_iff.mp hs).1)⟩
+      rw [hs', Option.map_some, Option.map_some, (h.2 k s s' hk hs hs').1]
+
+/-- Monotonicity in the environment entries at the variables that occur in `A`. -/
+lemma VRel.mono_env_occurs : ∀ {A : Typ} {ρ ρ' : LRelSubs} {ε v},
+    LRelSubs.LeOn A.Occurs ρ ρ' → A.Wf ρ.length →
     v ∈ V⟦A⟧ρ#ε → v ∈ V⟦A⟧ρ'#ε := by
   intro A
   induction A with
@@ -181,18 +196,18 @@ lemma VRel.mono_env : ∀ {A : Typ} {ρ ρ' ε v},
       cases W with | prod W1 W2 =>
       vrel at V ⊢
       obtain ⟨v1, v2, rfl, V1, V2⟩ := V
-      exact ⟨v1, v2, rfl, ih1 hρ W1 V1, ih2 hρ W2 V2⟩
+      exact ⟨v1, v2, rfl, ih1 (hρ.mono fun _ => .inl) W1 V1, ih2 (hρ.mono fun _ => .inr) W2 V2⟩
   | sum A1 A2 ih1 ih2 =>
       intro ρ ρ' ε v hρ W V
       cases W with | sum W1 W2 =>
       vrel at V ⊢
       rcases V with ⟨v1, rfl, V⟩ | ⟨v2, rfl, V⟩
-      · exact Or.inl ⟨v1, rfl, ih1 hρ W1 V⟩
-      · exact Or.inr ⟨v2, rfl, ih2 hρ W2 V⟩
+      · exact Or.inl ⟨v1, rfl, ih1 (hρ.mono fun _ => .inl) W1 V⟩
+      · exact Or.inr ⟨v2, rfl, ih2 (hρ.mono fun _ => .inr) W2 V⟩
   | arr A1 A2 ih1 ih2 =>
       intro ρ ρ' ε v hρ W V
       cases W with | arr W1 W2 =>
-      simp only [VRel, hρ.1] at V ⊢
+      simp only [VRel, Typ.substAll_congr_occurs (A := A1 ⟶ A2) hρ.types] at V ⊢
       obtain ⟨T, t, rfl, P⟩ := V
       refine ⟨T, t, rfl, ?_⟩
       intro ε'' S v1 V1
@@ -202,57 +217,73 @@ lemma VRel.mono_env : ∀ {A : Typ} {ρ ρ' ε v},
       have hP := P ε'' S v1 V1'
       simp only [TRel] at hP ⊢
       obtain ⟨w, εw, R, Vw⟩ := hP
-      exact ⟨w, εw, R, ih2 hρ W2 Vw⟩
+      exact ⟨w, εw, R, ih2 (hρ.mono fun _ => .inr) W2 Vw⟩
   | delayA B ih =>
-      intro ρ ρ' ε v hρ W V; simpa only [VRel, hρ.1] using V
+      intro ρ ρ' ε v hρ W V
+      simpa only [VRel, Typ.substAll_congr_occurs (A := B) hρ.types] using V
   | delayE B ih =>
-      intro ρ ρ' ε v hρ W V; simpa only [VRel, hρ.1] using V
+      intro ρ ρ' ε v hρ W V
+      simpa only [VRel, Typ.substAll_congr_occurs (A := B) hρ.types] using V
   | chan B ih =>
-      intro ρ ρ' ε v hρ W V; simpa only [VRel, hρ.1] using V
+      intro ρ ρ' ε v hρ W V
+      simpa only [VRel, Typ.substAll_congr_occurs (A := B) hρ.types] using V
   | sig B ih =>
       intro ρ ρ' ε v hρ W V
       cases W with | sig W' =>
-      simp only [VRel, hρ.1] at V ⊢
+      simp only [VRel, Typ.substAll_congr_occurs (A := B) hρ.types] at V ⊢
       obtain ⟨l, rfl, s, L, E, V⟩ := V
       exact ⟨l, rfl, s, L, E, ih hρ W' V⟩
   | var i =>
       intro ρ ρ' ε v hρ W V
-      cases W with | var hi =>
       vrel at V ⊢
       obtain ⟨s, hs, T, R⟩ := V
-      have hi' : i < ρ'.length := by rw [← hρ.length]; exact hi
       obtain ⟨s', hs'⟩ : ∃ s', ρ'[i]? = some s' :=
-        ⟨ρ'[i], List.getElem?_eq_getElem hi'⟩
-      have htype : s.type = s'.type := by
-        have h1 : ρ.types[i]? = some s.type := by
-          simp [LRelSubs.types, List.getElem?_map, hs]
-        have h2 : ρ'.types[i]? = some s'.type := by
-          simp [LRelSubs.types, List.getElem?_map, hs']
-        rw [hρ.1] at h1
-        rw [h1] at h2
-        exact Option.some.inj h2
-      exact ⟨s', hs', htype ▸ T, hρ.2 i s s' hs hs' _ _ R⟩
+        ⟨_, List.getElem?_eq_getElem (hρ.1 ▸ (List.getElem?_eq_some_iff.mp hs).1)⟩
+      obtain ⟨htype, hrel⟩ := hρ.2 i s s' rfl hs hs'
+      exact ⟨s', hs', htype ▸ T, hrel _ _ R⟩
   | mu B ih =>
       intro ρ ρ' ε v hρ W V
       cases W with | mu W' =>
       have elabel : B.substAll (Typ.var 0 :: ρ.types.map (Typ.shift 0))
           = B.substAll (Typ.var 0 :: ρ'.types.map (Typ.shift 0)) := by
-        rw [hρ.1]
-      have emu : (μ B).substAll ρ.types = (μ B).substAll ρ'.types := by
-        rw [hρ.1]
+        have := Typ.substAll_congr_occurs (A := μ B) hρ.types
+        simp only [Typ.substAll] at this
+        exact Typ.mu.inj this
+      have emu : (μ B).substAll ρ.types = (μ B).substAll ρ'.types :=
+        Typ.substAll_congr_occurs hρ.types
       rw [VRel.mu_def] at V ⊢
       refine LRel.lfp.mono_oper ?_ ε v V
       intro X ε'' w hw
       simp only [VRel.muOper] at hw ⊢
       obtain ⟨v', rfl, hv'⟩ := hw
       refine ⟨v', by rw [elabel], ?_⟩
-      have hle : LRelSubs.Le (⟨(μ B).substAll ρ.types, X⟩ :: ρ)
-          (⟨(μ B).substAll ρ'.types, X⟩ :: ρ') :=
-        hρ.cons emu (fun ε₀ u h => h)
+      have hle : LRelSubs.LeOn B.Occurs (⟨(μ B).substAll ρ.types, X⟩ :: ρ)
+          (⟨(μ B).substAll ρ'.types, X⟩ :: ρ') := by
+        refine ⟨by simp [hρ.1], fun k s s' hk hs hs' => ?_⟩
+        cases k with
+        | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at hs hs'
+            subst hs; subst hs'
+            exact ⟨emu, fun _ _ h => h⟩
+        | succ k =>
+            simp only [List.getElem?_cons_succ] at hs hs'
+            exact hρ.2 k s s' hk hs hs'
       exact ih hle (by simpa using W') hv'
 
-/-- The µ-body operator is monotone — positivity, specialised to the
-head entry. -/
+lemma LRelSubs.Le.leOn {P : Nat → Prop} {ρ ρ' : LRelSubs} (h : LRelSubs.Le ρ ρ') :
+    LRelSubs.LeOn P ρ ρ' := by
+  refine ⟨h.length, fun k s s' _ hs hs' => ⟨?_, h.2 k s s' hs hs'⟩⟩
+  have h1 : ρ.types[k]? = some s.type := by simp [LRelSubs.types, hs]
+  have h2 : ρ'.types[k]? = some s'.type := by simp [LRelSubs.types, hs']
+  rw [h.1, h2] at h1
+  exact (Option.some.inj h1).symm
+
+/-- Monotonicity in the environment entries. -/
+lemma VRel.mono_env {A : Typ} {ρ ρ' : LRelSubs} {ε v} :
+    LRelSubs.Le ρ ρ' → A.Wf ρ.length → v ∈ V⟦A⟧ρ#ε → v ∈ V⟦A⟧ρ'#ε :=
+  fun h => VRel.mono_env_occurs h.leOn
+
+/-- The µ-body operator is monotone (positivity at the head entry). -/
 lemma VRel.muOper_mono {B : Typ} {ρ : LRelSubs} :
     B.Wf (ρ.length + 1) → LRel.Mono (VRel.muOper B ρ) := by
   intro W X Y hXY ε v hv
@@ -268,10 +299,8 @@ lemma VRel.muOper_mono {B : Typ} {ρ : LRelSubs} :
 -- Monotonicity in the runtime environment    --
 ------------------------------------------------
 
-/-- Monotonicity in the runtime environment, `Wf`-free (it is applied
-at administrative types with open arrow domains).  The µ-case is where
-the Kripke-constrained `LRel.lfp` pays off: the fixed point is monotone
-with no conditions (`LRel.lfp.kripke`). -/
+/-- Monotonicity in the runtime environment, `Wf`-free (used at types with
+open arrow domains). -/
 lemma VRel.kripke' : ∀ {A ρ ε ε' v},
     (∀ s ∈ ρ, ∀ v, s.rel ε v → s.rel ε' v) →
     v ∈ V⟦A⟧ρ#ε → ε.le ε' → v ∈ V⟦A⟧ρ#ε' := by
@@ -315,8 +344,7 @@ lemma VRel.kripke' : ∀ {A ρ ε ε' v},
 lemma VRel.kripke : ρ.Kripke → v ∈ V⟦A⟧ρ # ε → ε.le ε' → v ∈ V⟦A⟧ρ # ε' :=
   fun W V S => VRel.kripke' (fun s hs v R => W s hs _ _ v S R) V S
 
-/-- The unfolding of the µ-relation is Kripke-monotone over a
-well-formed environment (the side condition of `LRel.lfp.unfold`). -/
+/-- The unfolding of the µ-relation is Kripke-monotone over a Kripke environment. -/
 lemma VRel.muOper_kripke {B} {ρ : LRelSubs} (WS : ρ.Kripke) {X : LRel} :
     X.Kripke → (VRel.muOper B ρ X).Kripke := by
   intro hX ε₀ ε₁ w S hw
@@ -329,9 +357,7 @@ lemma VRel.muOper_kripke {B} {ρ : LRelSubs} (WS : ρ.Kripke) {X : LRel} :
   · exact hX _ _ _ S R
   · exact WS s hs _ _ u S R
 
-/-- The fixed-point equation for µ (Knaster–Tarski).  Monotonicity of the
-body operator is positivity (`W`); the Kripke side condition needs a
-well-formed environment. -/
+/-- The fixed-point equation for µ (Knaster–Tarski). -/
 lemma VRel.mu_unfold {B : Typ} {ρ : LRelSubs} {ε v} :
     B.Wf (ρ.length + 1) → ρ.Kripke →
     (v ∈ V⟦μ B⟧ρ#ε ↔ ∃ (v' : MVal),
@@ -343,14 +369,14 @@ lemma VRel.mu_unfold {B : Typ} {ρ : LRelSubs} {ε v} :
   simp only [VRel.muOper, LRelOf.mu, VRel.mu_def]
 
 ------------------------
--- Lemma 5.8 (part 1) --
+-- Lemma A.8 (part 1) --
 ------------------------
 
 lemma VRel.le' : v ∈ V⟦A⟧ ε → ε.le ε' → v ∈ V⟦A⟧ ε' :=
   fun V S => VRel.kripke LRelSubs.Kripke.nil V S
 
 ------------------------
--- Lemma 5.8 (part 2) --
+-- Lemma A.8 (part 2) --
 ------------------------
 
 lemma CRel.le' : γ ∈ C⟦Γ⟧ε → ε.le ε' → γ ∈ C⟦Γ⟧ε' := by
@@ -393,7 +419,7 @@ lemma CRel.length : γ ∈ C⟦Γ⟧ε → γ.length = Γ.length := by
 
 /-- Members of `V⟦A⟧ρ` are well-typed (at the substituted type). -/
 lemma VRel.HasType_open : ∀ {A : Typ} {ρ : LRelSubs} {ε v},
-    ρ.Closed → A.Wf ρ.length → v ∈ V⟦A⟧ρ # ε → ⊢{ε} v ∷ A.substAll ρ.types := by
+    ρ.Closed → A.Wf ρ.length → v ∈ V⟦A⟧ρ # ε → ⊢{ε} v ⦂ A.substAll ρ.types := by
   intro A
   induction A with
   | unit =>
@@ -459,7 +485,7 @@ lemma VRel.HasType_open : ∀ {A : Typ} {ρ : LRelSubs} {ε v},
         Typ.substAll_Wf_closed (by simpa using Typ.Wf.mu W') hρ.types
       rw [VRel.mu_def] at V
       refine LRel.lfp.le_prefixed
-        (X := fun ε₀ (w : MVal) => ⊢{ε₀} w ∷ (μ B).substAll ρ.types) ?_ ?_ ε v V
+        (X := fun ε₀ (w : MVal) => ⊢{ε₀} w ⦂ (μ B).substAll ρ.types) ?_ ?_ ε v V
       · intro ε₀ ε₁ w S hT
         exact hT.le' S
       · intro ε₀ w hw
@@ -467,7 +493,7 @@ lemma VRel.HasType_open : ∀ {A : Typ} {ρ : LRelSubs} {ε v},
         obtain ⟨v', rfl, V'⟩ := hw
         have hρ' : LRelSubs.Closed
             (⟨(μ B).substAll ρ.types,
-              fun ε₁ (w : MVal) => ⊢{ε₁} w ∷ (μ B).substAll ρ.types⟩ :: ρ) := by
+              fun ε₁ (w : MVal) => ⊢{ε₁} w ⦂ (μ B).substAll ρ.types⟩ :: ρ) := by
           intro s hs
           headTail hs
           · exact hmuC
@@ -481,7 +507,7 @@ lemma VRel.HasType_open : ∀ {A : Typ} {ρ : LRelSubs} {ε v},
           simp only [Typ.substAll]
           rw [hρ.types_shift]
         show ⊢{ε₀} MVal.cons (B.substAll (Typ.var 0 :: ρ.types.map (Typ.shift 0))) v'
-            ∷ (μ B).substAll ρ.types
+            ⦂ (μ B).substAll ρ.types
         simp only [hρ.types_shift]
         rw [← hlab]
         refine HasType.cons ?_ ?_
@@ -490,12 +516,12 @@ lemma VRel.HasType_open : ∀ {A : Typ} {ρ : LRelSubs} {ε v},
           rw [hlab, hcomm]
           simpa using T
 
-lemma VRel.HasType : A.Closed → v ∈ V⟦A⟧ ε → ⊢{ε} v ∷ A := by
+lemma VRel.HasType : A.Closed → v ∈ V⟦A⟧ ε → ⊢{ε} v ⦂ A := by
   intro W V
   have T := V.HasType_open (by simp) (by simpa using W)
   simpa using T
 
-lemma CRel.SubsType : γ ∈ C⟦Γ⟧ε → (∀ A ∈ Γ, A.Closed) → ⊢C{ε} γ ∷ Γ := by
+lemma CRel.SubsType : γ ∈ C⟦Γ⟧ε → (∀ A ∈ Γ, A.Closed) → ⊢C{ε} γ ⦂ Γ := by
   intros G hΓ
   induction G
   case nil => constructor
@@ -507,14 +533,14 @@ lemma CRel.SubsType : γ ∈ C⟦Γ⟧ε → (∀ A ∈ Γ, A.Closed) → ⊢C{�
       exact hΓ _ (by simp [hA])
 
 lemma HasType.subs_CRel : γ ∈ C⟦Γ⟧ε → (∀ A ∈ Γ, A.Closed) →
-  Γ ⊢{ε} t ∷ A → ⊢{ε} t.subs γ 0 ∷  A := by
+  Γ ⊢{ε} t ⦂ A → ⊢{ε} t.subs γ 0 ⦂  A := by
   intros G hΓ T
   apply CRel.SubsType G at hΓ
   apply HasType.subs_top <;> assumption
 
 -------------------------------
 -- The heap logical relation --
--- Fig. 10                   --
+-- Fig. 12                   --
 -------------------------------
 
 inductive HRel : Env → Heap → Prop where
@@ -539,7 +565,7 @@ lemma HRel.lookup_VRel : HRel ε η → s ∈ AList.lookup l η → s.head ∈ V
       apply IH; apply L
 
 ------------------------
--- Lemma 5.8 (part 3) --
+-- Lemma A.8 (part 3) --
 ------------------------
 
 lemma HRel.le : HRel ε η → ε.le ε' → HRel ε' η := by

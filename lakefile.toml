@@ -1,14 +1,23 @@
 name = "rizzo"
 version = "0.1.0"
-defaultTargets = ["Rizzo", "Examples"]
+defaultTargets = ["Rizzo", "Examples", "AsyncRaTT"]
+
+# Two costly Mathlib linters are off for local builds; CI removes this
+# table and builds with all linters.
+[leanOptions]
+weak.linter.tacticAnalysis.introMerge = false
+weak.linter.unnecessarySeqFocus = false
 
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.30.0"
+rev = "v4.34.1"
 
 [[lean_lib]]
 name = "Rizzo"
 
 [[lean_lib]]
 name = "Examples"
+
+[[lean_lib]]
+name = "AsyncRaTT"

@@ -2,70 +2,45 @@ import Rizzo.Typing
 import Rizzo.Semantics
 import Rizzo.Substitution
 
+/-! Type preservation (subject reduction) for evaluation, advance, updates and steps. -/
 
-
-----------------------------------------------------
--- Auxiliary lemmas for proving subject reduction --
-----------------------------------------------------
+----------------------
+-- Auxiliary lemmas --
+----------------------
 
 lemma HasType.Eval_aux :
-  (s, ε) ⇓ (v, ε') → Γ ⊢[ε.chans, ε.now.type] t ∷ A → Γ ⊢[ε'.chans, ε'.now.type] t ∷ A := by
-  intros R T
-  apply Eval.incr at R
-  grind
-
-
-lemma EvalType.Eval_aux :
-  Γ ⊩{ε} t ∷ A → (s, ε) ⇓ (v, ε') → ⊩ ε' ∷Env → Γ ⊩{ε'} t ∷ A := by
-  intros T R E
-  apply Eval.incr at R
-  apply EvalType.le <;> assumption
-
+  (s, ε) ⇓ (v, ε') → Γ ⊢[ε.chans, ε.now.type] t ⦂ A → Γ ⊢[ε'.chans, ε'.now.type] t ⦂ A :=
+  fun R T => T.le' R.incr
 
 lemma EvalType.Eval_aux' :
-  Γ' ⊩{ε'} v.val ∷ B → (s, ε) ⇓ (v, ε') → Γ ⊩{ε} t ∷ A → Γ ⊩{ε'} t ∷ A := by
-  intros E R T
-  apply EvalType.Eval_aux T R E.env
-
-lemma EvalType.Adv_aux :
-  Γ ⊩{ε} t ∷ A → (s, ε) [e]⇘ (v, ε') → ⊩ ε' ∷Env → Γ ⊩{ε'} t ∷ A := by
-  intros T R E
-  apply Adv.incr at R
-  apply EvalType.le <;> assumption
+  Γ' ⊩{ε'} v.val ⦂ B → (s, ε) ⇓ (v, ε') → Γ ⊩{ε} t ⦂ A → Γ ⊩{ε'} t ⦂ A :=
+  fun E R T => T.le R.incr E.env
 
 lemma EvalType.Adv_aux' :
-  Γ ⊩{ε'} v.val ∷ B → (s, ε) [e]⇘ (v, ε') → Γ ⊩{ε} t ∷ A → Γ ⊩{ε'} t ∷ A := by
-  intros E R T
-  apply EvalType.Adv_aux T R E.env
+  Γ' ⊩{ε'} v.val ⦂ B → (s, ε) [e]⇘ (v, ε') → Γ ⊩{ε} t ⦂ A → Γ ⊩{ε'} t ⦂ A :=
+  fun E R T => T.le R.incr E.env
 
-/-- Applies two inductive hypotheses and propagates typing forward through two
-    sequential evaluation steps, returning the updated pair of `EvalType`s. -/
+/-- Typing propagated through two sequential evaluations. -/
 private lemma EvalType.eval2 {A B : Typ} {u v : MVal}
-    (IH1 : ∀ {A}, ⊩{ε} s ∷ A → ⊩{ε1} u ∷ A) (U1 : ⊩{ε} s ∷ A) (R1 : (s, ε) ⇓ (u, ε1))
-    (IH2 : ∀ {A}, ⊩{ε1} t ∷ A → ⊩{ε2} v ∷ A) (U2 : ⊩{ε} t ∷ B) (R2 : (t, ε1) ⇓ (v, ε2))
-    : ⊩{ε2} u ∷ A ∧ ⊩{ε2} v ∷ B :=
+    (IH1 : ∀ {A}, ⊩{ε} s ⦂ A → ⊩{ε1} u ⦂ A) (U1 : ⊩{ε} s ⦂ A) (R1 : (s, ε) ⇓ (u, ε1))
+    (IH2 : ∀ {A}, ⊩{ε1} t ⦂ A → ⊩{ε2} v ⦂ A) (U2 : ⊩{ε} t ⦂ B) (R2 : (t, ε1) ⇓ (v, ε2))
+    : ⊩{ε2} u ⦂ A ∧ ⊩{ε2} v ⦂ B :=
   let U1' := IH1 U1
   let U2' := IH2 (EvalType.Eval_aux' U1' R1 U2)
   ⟨EvalType.Eval_aux' U2' R2 U1', U2'⟩
 
 open MVal Typ
 
-
-
-----------------------------------------------------
--- Subject reduction for the evaluation semantics --
-----------------------------------------------------
-
 open Term
 
 --------------------------------------------
--- Proposition 5.2 (i): type preservation --
+-- Proposition A.2 (i): type preservation --
 --------------------------------------------
 
 theorem Eval.preserve :
-  ⊩{ε} t ∷ A → (t, ε) ⇓ (v, ε') → ⊩{ε'} v ∷ A := by
+  ⊩{ε} t ⦂ A → (t, ε) ⇓ (v, ε') → ⊩{ε'} v ⦂ A := by
   revert ε' v
-  suffices H : ∀ {C C'}, ⊩{C.2} C.1 ∷ A → C ⇓ C' → ⊩{C'.2} C'.1 ∷ A by
+  suffices H : ∀ {C C'}, ⊩{C.2} C.1 ⦂ A → C ⇓ C' → ⊩{C'.2} C'.1 ⦂ A by
     intros _ _ T R
     apply H at R <;>simp at * <;> assumption
   intros _ _ T R
@@ -80,7 +55,8 @@ theorem Eval.preserve :
     apply IH1 at U1
     apply EvalType.Eval_aux' U1 R1 at U2
     cases U1.term
-    have T3 :  ⊢[ε1.chans, ε1.now.type] ((Term.fmap₁ B (μ B ⨂ A)).app ((Term.var 0).pair (s.recur A (Term.var 0))).lam).app v ∷ B.sub (μ B ⨂ A) := by
+    have T3 :  ⊢[ε1.chans, ε1.now.type] ((Term.fmap₁ B (μ B) (μ B ⨂ A)).app
+        ((Term.var 0).pair (Term.recur B A s (Term.var 0))).lam).app v ⦂ B.sub (μ B ⨂ A) := by
       apply HasType.app'; assumption
       apply HasType.app; apply HasType.fmap₁ WF2 WF3 (WF3.prod WF1)
       constructor; exact WF3
@@ -177,35 +153,15 @@ theorem Eval.preserve :
       apply (U1.env.lookup_SigType S1).head
     . apply U1.env
 
------------------------------------------------------
--- Auxiliary lemmas for the subject recution proof --
------------------------------------------------------
-
-lemma IsEvent.le : Δ.le Δ' → ⊢[Δ] e ∷Event → ⊢[Δ'] e ∷Event := by
-  intros Sd I
-  simp [IsEvent] at *
-  rcases I with ⟨ A, L, T⟩
-  use A;constructor
-  apply AList.le.lookup Sd L
-  apply HasType.le T
-  . rfl
-  . assumption
-
-
-
-------------------------------------------------
--- Subject reduction of the advance semantics --
-------------------------------------------------
-
 
 ---------------------------------------------
--- Proposition 5.2 (ii): type preservation --
+-- Proposition A.2 (ii): type preservation --
 ---------------------------------------------
 
 theorem Adv.preserve {v : MVal} :
-  ⊢[ε.chans] e ∷Event → ⊩{ε} v ∷ ◯ A → (v, ε) [e]⇘  (v', ε') → ⊩{ε'} v' ∷ A := by
+  ⊢[ε.chans] e ⦂Event → ⊩{ε} v ⦂ Ⓔ A → (v, ε) [e]⇘  (v', ε') → ⊩{ε'} v' ⦂ A := by
   suffices H : ∀ (C C' : MVal × Env),
-    ⊢[C.2.chans] e ∷Event → ⊩{C.2} C.1 ∷ ◯ A → C [e]⇘  C' → ⊩{C'.2} C'.1 ∷ A
+    ⊢[C.2.chans] e ⦂Event → ⊩{C.2} C.1 ⦂ Ⓔ A → C [e]⇘  C' → ⊩{C'.2} C'.1 ⦂ A
     by apply H (v, ε) (v', ε')
   intros C C' I T R; revert A
   induction R <;> intro A T <;> simp at * <;> clear C C'
@@ -265,27 +221,21 @@ theorem Adv.preserve {v : MVal} :
     apply HasType.in2 (Typ.Wf.sum W1 W2); constructor; apply U1.term; apply U2.term
     apply U1.env
 
------------------------------------------------------
--- Auxiliary lemmas for the subject redution proof --
------------------------------------------------------
-
-
--- A couple of 'move' lemmas for the proof of the type preservation of
--- the intermediate step semantics.
+-- 'move' lemmas: a signal moves from the earlier heap to the now heap
 
 lemma IsHeap.move :
-    ⊢[Δ] ηN ∷now →
-    ⊢[Δ, ηN] s ∷Sig →
-    ⊢[Δ] AList.cons l s ηN p ∷now := by
+    ⊢[Δ] ηN ⦂now →
+    ⊢[Δ, ηN] s ⦂Sig →
+    ⊢[Δ] AList.cons l s ηN p ⦂now := by
   intros T ST
   cases s; cases ST; simp at *
   constructor<;>try assumption
 
 
 lemma IsEarlierHeap.move :
-    ⊢[Δ, H] η.concat l s p ∷earlier →
+    ⊢[Δ, H] η.concat l s p ⦂earlier →
     A = s.type →
-    ⊢[Δ, H.cons l A p'] η ∷earlier := by
+    ⊢[Δ, H.cons l A p'] η ⦂earlier := by
   intros T E
   apply IsEarlierHeap.cons_inv at T
   rcases T with ⟨p', T, Hd, Tl⟩
@@ -294,10 +244,10 @@ lemma IsEarlierHeap.move :
 
 
 lemma IsEnv.move :
-    ⊢ (ηN ✓[D'] AList.concat ηE l' s p ⧸ Δ) ∷Env →
-    ⊢[Δ, ηN] s' ∷Sig →
+    ⊢ (ηN ✓[D'] AList.concat ηE l' s p ⧸ Δ) ⦂Env →
+    ⊢[Δ, ηN] s' ⦂Sig →
     s'.type = s.type →
-    ⊢ (AList.cons l' s' ηN p' ✓[D''] ηE ⧸ Δ) ∷Env := by
+    ⊢ (AList.cons l' s' ηN p' ✓[D''] ηE ⧸ Δ) ⦂Env := by
   intros T ST
   cases T with | intro T1 T2
   intros Teq
@@ -309,10 +259,10 @@ lemma IsEnv.move :
 
 
 ----------------------------------------------
--- Proposition 5.2 (iii): type preservation --
+-- Proposition A.2 (iii): type preservation --
 ----------------------------------------------
 
-theorem Update.preserve : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env →  ε [e]⇒ ε' → ⊢ ε' ∷Env := by
+theorem Update.preserve : ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env →  ε [e]⇒ ε' → ⊢ ε' ⦂Env := by
   intros I T R
   cases R
   case skip D' p D Cl Ch =>
@@ -332,13 +282,13 @@ theorem Update.preserve : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env →  ε [e]
     rcases T'' with ⟨A, L', Q⟩
     have H' := IsEnv.step T (R.incr) T'.env
     apply H'.move <;> try assumption
-    apply (IsHeap.lookup_SigType H'.1 L).tick
+    apply SigType.tickAt H'.1 L
     rw[Heap.type_lookup,L] at L'
     simp at L'
     cases Q
     assumption
 
-theorem Updates.preserve : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env →  ε [e]⇒* ε' → ⊢ ε' ∷Env := by
+theorem Updates.preserve : ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env →  ε [e]⇒* ε' → ⊢ ε' ⦂Env := by
   intros I T Rs
   induction Rs
   case nil => assumption
@@ -346,23 +296,14 @@ theorem Updates.preserve : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env →  ε [e
     apply IH (I.le R.incr_chans) (R.preserve I T)
 
 --------------------------------------------
--- Proposition 5.2 (v): type preservation --
+-- Proposition A.2 (v): type preservation --
 --------------------------------------------
 
-theorem ReactStep.preserve_heap : ⊢[Δ] e ∷Event → ⊢[Δ] η ∷now → (step : (v, η, Δ) [e]⟹ (v', η', Δ')) →  ⊢[Δ'] η' ∷now := by
+theorem ReactStep.preserve_heap : ⊢[Δ] e ⦂Event → ⊢[Δ] η ⦂now → (step : (v, η, Δ) [e]⟹ (v', η', Δ')) →  ⊢[Δ'] η' ⦂now := by
   intros I T R
-  cases R
-  case react Rs =>
-  apply Updates.preserve at Rs
-  apply Rs.left
-  assumption
-  constructor
-  . constructor
-  . simp[Env.earlier,Env.now]
-    apply IsHeap.end_step' at T
-    apply T
+  cases R with | react Rs => exact (Updates.preserve I (IsEnv.start T) Rs).1
 
-lemma Update.incr_heap_type :  ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε [e]⇒ ε' → ε.store.type.le ε'.store.type := by
+lemma Update.incr_heap_type :  ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env → ε [e]⇒ ε' → ε.store.type.le ε'.store.type := by
   intros I T R
   cases R
   case skip =>
@@ -378,14 +319,14 @@ lemma Update.incr_heap_type :  ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε
       simp at L'; grind
     have S := Store.le_type R.incr.store
     have E : (ηN' ✓[D'] AList.concat ηE l s L ⧸ Δ').σ.type
-          = (AList.cons l s'.tick ηN' p ✓[D''] ηE ⧸ Δ').σ.type := by
-      simp[Store.type,AList.append,AList.cons,AList.concat,Heap.type,List.entryMap,List.map_append, Sig.tick]
+          = (AList.cons l (s'.tickAt ηN' l') ηN' p ✓[D''] ηE ⧸ Δ').σ.type := by
+      simp[Store.type,AList.append,AList.cons,AList.concat,Heap.type,List.entryMap,List.map_append, Sig.tickAt]
       assumption
     rw[<- E]
     apply S
 
 lemma Updates.incr_heap_type :
-    ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε [e]⇒* ε' → ε.store.type.le ε'.store.type := by
+    ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env → ε [e]⇒* ε' → ε.store.type.le ε'.store.type := by
   intros I T R
   induction R
   case nil =>
@@ -399,26 +340,21 @@ lemma Updates.incr_heap_type :
 
 
 ------------------------
--- Lemma 5.4 (part 1) --
+-- Lemma A.4 (part 1) --
 ------------------------
 
 lemma ReactStep.incr_heap_type :
-    ⊢[Δ] e ∷Event → ⊢[Δ] η ∷now → (v, η, Δ) [e]⟹ (v', η', Δ') → η.type.le η'.type := by
+    ⊢[Δ] e ⦂Event → ⊢[Δ] η ⦂now → (v, η, Δ) [e]⟹ (v', η', Δ') → η.type.le η'.type := by
   intros I T R
   cases R with | react R
   apply Updates.incr_heap_type at R
-  . have N : (Heap.type ∅).entries = [] := by
-      simp[Heap.type,List.entryMap]
-    simp[Store.type, AList.append,List.append_nil,N] at R
+  . simp[Store.type, AList.append,List.append_nil] at R
     assumption
   . assumption
-  . constructor
-    constructor
-    simp[Env.earlier,Env.now,];
-    apply T.end_step'
+  . exact IsEnv.start T
 
 ------------------------
--- Lemma 5.4 (part 2) --
+-- Lemma A.4 (part 2) --
 ------------------------
 
 lemma ReactStep.incr_chans :
@@ -429,8 +365,8 @@ lemma ReactStep.incr_chans :
 
 
 theorem ReactStep.preserve_term {v v' : MVal} :
-    ⊢[Δ] e ∷Event → ⊢[Δ, η.type] v ∷ A → ⊢[Δ] η ∷now →  (step : (v, η, Δ) [e]⟹ (v', η', Δ')) →
-    ⊢[Δ', η'.type] v' ∷ A := by
+    ⊢[Δ] e ⦂Event → ⊢[Δ, η.type] v ⦂ A → ⊢[Δ] η ⦂now →  (step : (v, η, Δ) [e]⟹ (v', η', Δ')) →
+    ⊢[Δ', η'.type] v' ⦂ A := by
   intros I T1 T2 R
   have E := ReactStep.constValue R
   subst E
@@ -440,25 +376,26 @@ theorem ReactStep.preserve_term {v v' : MVal} :
 
 
 ----------------------------------------------------
--- Proposition 5.2 (iv) part 1: type preservation --
+-- Proposition A.2 (iv) part 1: type preservation --
 ----------------------------------------------------
 
-theorem InitStep.preserve_heap : ⊢[Δ] t ∷ A → (t, Δ) init⟹ (v, η,  Δ') →  ⊢[Δ'] η ∷now := by
-  intros T R
-  cases R with | init R
-  apply Eval.preserve at R <;> try assumption
-  cases R; simp[Env.now] at *
-  assumption
-  simp[*]
+theorem InitStep.preserve_heap : ⊢[Δ] t ⦂ A → (t, Δ) init⟹ (v, η,  Δ') →  ⊢[Δ'] η ⦂now := by
+  intro T R; cases R with | init R => exact (Eval.preserve (EvalType.empty T) R).env
 
 ----------------------------------------------------
--- Proposition 5.2 (iv) part 2: type preservation --
+-- Proposition A.2 (iv) part 2: type preservation --
 ----------------------------------------------------
 
-theorem InitStep.preserve_term : ⊢[Δ] t ∷ A → (t, Δ) init⟹ (v, η,  Δ') →  ⊢[Δ', η.type] v ∷ A := by
-  intros T R
-  cases R with | init R
-  apply Eval.preserve at R <;> try assumption
-  cases R; simp[Env.now] at *
-  assumption
-  simp[*]
+theorem InitStep.preserve_term : ⊢[Δ] t ⦂ A → (t, Δ) init⟹ (v, η,  Δ') →  ⊢[Δ', η.type] v ⦂ A := by
+  intro T R; cases R with | init R => exact (Eval.preserve (EvalType.empty T) R).term
+
+/-- A well-typed machine stays well typed as it evaluates a well-typed term. -/
+lemma IsEnv.eval {ε ε' : Env} {t : Term} {v : MVal} {A : Typ} :
+    (⊢ ε ⦂Env) → (⊢{ε} t ⦂ A) → (t, ε) ⇓ (v, ε') → ⊢ ε' ⦂Env :=
+  fun hε T R => IsEnv.step hε R.incr (Eval.preserve ⟨T, hε.1⟩ R).env
+
+/-- A well-typed machine stays well typed as it advances a well-typed delayed
+computation on a well-typed event. -/
+lemma IsEnv.adv {ε ε' : Env} {v v' : MVal} {e : Event} {A : Typ} :
+    (⊢ ε ⦂Env) → (⊢[ε.chans] e ⦂Event) → (⊢{ε} v.val ⦂ Ⓔ A) → (v, ε) [e]⇘ (v', ε') → ⊢ ε' ⦂Env :=
+  fun hε he T R => IsEnv.step hε R.incr (Adv.preserve he ⟨T, hε.1⟩ R).env

@@ -11,7 +11,7 @@ open List
 -- The value logical relation       --
 -- denoted p ∈ V⟦F⟧ρ#ε (open types) --
 -- and p ∈ V⟦A⟧ε (closed types)     --
--- (Fig. 10)                        --
+-- (Fig. 12)                        --
 --------------------------------------
 
 mutual
@@ -23,14 +23,14 @@ mutual
         /\ VRel A1 ρ ε v1 /\ VRel A2 ρ ε v2
     | .sum A1 A2 => (∃ v1, v = .in1 v1 /\ VRel A1 ρ ε v1)
         \/ (∃ v2, v = .in2 v2 /\ VRel A2 ρ ε v2)
-    | A1 ⟶ A2 => ⊢{ε} v ∷ (A1 ⟶ A2).substAll ρ.types /\ ∃ t, v = .lam t /\
+    | A1 ⟶ A2 => ⊢{ε} v ⦂ (A1 ⟶ A2).substAll ρ.types /\ ∃ t, v = .lam t /\
         ∀ ε', ε.le ε' → ∀ v1, VRel A1 ρ ε' v1 → TRel A2 ρ ε' (t.sub v1)
-    | ◯ B => ⊢{ε} v ∷ ◯ (B.substAll ρ.types)
-    | □ B => ⊢{ε} v ∷ □ (B.substAll ρ.types)
+    | Ⓔ B => ⊢{ε} v ⦂ Ⓔ (B.substAll ρ.types)
+    | Ⓐ B => ⊢{ε} v ⦂ Ⓐ (B.substAll ρ.types)
     | .sig B => ∃ l , v = .loc l /\ ∃ s : Sig, s ∈ ε.now.lookup l /\
         s.type = B.substAll ρ.types /\ VRel B ρ ε s.head
-    | .chan B => ⊢{ε} v ∷ .chan (B.substAll ρ.types)
-    | .var i => ∃ s, ρ[i]? = some s /\ ⊢{ε} v ∷ s.type /\ s.rel ε v
+    | .chan B => ⊢{ε} v ⦂ .chan (B.substAll ρ.types)
+    | .var i => ∃ s, ρ[i]? = some s /\ ⊢{ε} v ⦂ s.type /\ s.rel ε v
     | μ B => LRel.lfp (fun X ε'' w => ∃ (v' : MVal),
         w = MVal.cons (B.substAll (Typ.var 0 :: ρ.types.map (Typ.shift 0))) v' /\
         VRel B (⟨(μ B).substAll ρ.types, X⟩ :: ρ) ε'' v') ε v
@@ -40,7 +40,7 @@ mutual
 -- The term logical relation        --
 -- denoted t ∈ T⟦F⟧ρ#ε (open types) --
 -- and t ∈ T⟦A⟧ε (closed types)     --
--- (Fig. 10)                        --
+-- (Fig. 12)                        --
 --------------------------------------
 
   def TRel (A : Typ) (ρ : LRelSubs) (ε : Env) (t : Term) : Prop :=
@@ -48,15 +48,12 @@ mutual
   termination_by (sizeOf A, 1)
 end
 
-/-- `vrel` unfolds one layer of the logical relation `VRel`
-(i.e. `simp only [VRel]`).  `vrel at h ⊢` targets specific hypotheses
-and/or the goal. -/
+/-- `vrel` unfolds one layer of `VRel` (`simp only [VRel]`). -/
 syntax "vrel" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| vrel $[$loc]?) => `(tactic| simp only [_root_.VRel] $[$loc]?)
 
-/-- The canonical environment entry for the recursive variable of `µ B`
-over `ρ`. -/
+/-- The environment entry for the recursive variable of `µ B` over `ρ`. -/
 def LRelOf.mu (B : Typ) (ρ : LRelSubs) : LRelOf :=
   ⟨(μ B).substAll ρ.types, VRel (μ B) ρ⟩
 
@@ -66,16 +63,12 @@ def LRelOf.mu (B : Typ) (ρ : LRelSubs) : LRelOf :=
 @[simp] lemma LRelOf.mu_rel {B ρ ε w} :
     (LRelOf.mu B ρ).rel ε w ↔ VRel (μ B) ρ ε w := Iff.rfl
 
-/-- The body operator of the µ-case: one `cons` layer over the body
-relation, with the abstract predicate pushed for the recursive
-variable. -/
+/-- One `cons` layer over the body, `X` interpreting the recursive variable. -/
 def VRel.muOper (B : Typ) (ρ : LRelSubs) (X : LRel) : LRel :=
   fun ε v => ∃ (v' : MVal),
     v = MVal.cons (B.substAll (Typ.var 0 :: ρ.types.map (Typ.shift 0))) v' ∧
     VRel B (⟨(μ B).substAll ρ.types, X⟩ :: ρ) ε v'
 
-/-- The µ-case of the relation, as a least fixed point of the body
-operator. -/
 lemma VRel.mu_def {B ρ} :
     VRel (μ B) ρ = LRel.lfp (VRel.muOper B ρ) := by
   funext ε v
@@ -86,8 +79,6 @@ lemma VRel.mu_def {B ρ} :
 -- The full relation      --
 ----------------------------
 
-/-- Unfolding of the term relation into an evaluation reaching a value
-in the value relation. -/
 lemma TRel_def {A ρ ε t} :
     TRel A ρ ε t ↔ ∃ v ε', (t, ε) ⇓ (v, ε') /\ VRel A ρ ε' v := by
   rw [TRel]
@@ -95,14 +86,13 @@ lemma TRel_def {A ρ ε t} :
 ----------------------------------
 -- The context logical relation --
 -- denoted γ ∈ C⟦Γ⟧ε            --
--- (Fig. 10)                    --
+-- (Fig. 12)                    --
 ----------------------------------
 
 inductive CRel : Ctx → Env → Subs → Prop where
   | nil : CRel [] ε []
   | cons : VRel A ρ0 ε ⟨ v, p ⟩  → CRel Γ ε γ → CRel (A :: Γ) ε (v :: γ)
 
--- Logical-relation notations (the shapes the fundamental property uses).
 notation : 80 v : 90 " ∈ " "V⟦" A : 90 "⟧" ρ : 90 "#" ε : 90 => VRel A ρ ε v
 notation : 80 v : 90 " ∈ " "V⟦" A : 90 "⟧" ε : 90 => VRel A ρ0 ε v
 notation : 80 t : 90 " ∈ " "T⟦" A : 90 "⟧" ρ : 90 "#" ε : 90 => TRel A ρ ε t
@@ -110,11 +100,9 @@ notation : 80 t : 90 " ∈ " "T⟦" A : 90 "⟧" ε : 90 => TRel A ρ0 ε t
 
 notation : 80 γ : 90 " ∈ " "C⟦" Γ : 90 "⟧" ε : 90 => CRel Γ ε γ
 
-/-- Extract the components of a term-relation membership proof. -/
 lemma TRel.elim : t ∈ T⟦A⟧ρ#ε → ∃ v ε', (t, ε) ⇓ (v, ε') ∧ v ∈ V⟦A⟧ρ#ε' :=
   fun h => TRel_def.mp h
 
-/-- Construct a term-relation membership proof. -/
 lemma TRel.intro : (t, ε) ⇓ (v, ε') → v ∈ V⟦A⟧ρ#ε' → t ∈ T⟦A⟧ρ#ε :=
   fun R V => TRel_def.mpr ⟨v, ε', R, V⟩
 

@@ -1,42 +1,39 @@
-/-
-Top-level operational properties: productivity, causality, and type
-preservation.
--/
-
 import Rizzo.Semantics
 import Rizzo.Preservation
 import Rizzo.Progress
 
+/-!
+Top-level operational properties: productivity, causality, and type
+preservation.
+-/
 
 -----------------------------------
 -- Theorem 4.1 (i): Productivity --
 -----------------------------------
 
-theorem InitStep.productivity : ⊢[Δ] t ∷ A → ∃ v η Δ' , (t, Δ) init⟹ (v, η, Δ') :=
+theorem InitStep.productivity : ⊢[Δ] t ⦂ A → ∃ v η Δ' , (t, Δ) init⟹ (v, η, Δ') :=
   InitStep.progress
 
 
-lemma Steps.preserve : ⊢[Δ0] t ∷ A → (steps: (t, Δ0) [τ]⟹+ (v, η, Δ)) → ⊢[Δ] η ∷now := by
-  generalize X: (t,Δ0) = x
-  generalize Y: (v,η,Δ) = y
-  intros T R
-  revert v η Δ
-  induction R<;> intros v η Δ Y
-  case init t Δ0 v η Δ R =>
-    injections;subst_eqs
-    apply InitStep.preserve_heap T R
-  case react t Δ0 v η Δ i v' η' Δ' Rs I R IH =>
-    injections;subst_eqs
-    apply R.preserve_heap <;> try assumption
-    apply IH<;>rfl
+/-- Steps preserve the typing of the heap and of the output. -/
+lemma Steps.preserve_both : ∀ {c d}, c [τ]⟹+ d → ⊢[c.2] c.1 ⦂ A →
+    ⊢[d.2.2] d.2.1 ⦂now ∧ ⊢[d.2.2, d.2.1.type] d.1 ⦂ A := by
+  intro c d R
+  induction R with
+  | init I => exact fun T => ⟨InitStep.preserve_heap T I, InitStep.preserve_term T I⟩
+  | react _ he R ih =>
+    exact fun T => let ⟨Th, Tv⟩ := ih T; ⟨R.preserve_heap he Th, R.preserve_term he Tv Th⟩
+
+lemma Steps.preserve : ⊢[Δ0] t ⦂ A → (steps : (t, Δ0) [τ]⟹+ (v, η, Δ)) → ⊢[Δ] η ⦂now :=
+  fun T R => (Steps.preserve_both R T).1
 
 ------------------------------------
 -- Theorem 4.1 (ii): Productivity --
 ------------------------------------
 
 theorem Steps.productivity :
-    ⊢[Δ0] t ∷ A → (steps : (t, Δ0) [τ]⟹+ (v, η, Δ)) →
-    ⊢[Δ] e ∷Event → ∃ η' Δ' , (v, η, Δ) [e]⟹ (v, η', Δ') := by
+    ⊢[Δ0] t ⦂ A → (steps : (t, Δ0) [τ]⟹+ (v, η, Δ)) →
+    ⊢[Δ] e ⦂Event → ∃ η' Δ' , (v, η, Δ) [e]⟹ (v, η', Δ') := by
   intros T Rs I
   apply Rs.preserve at T
   apply ReactStep.progress I T
@@ -45,52 +42,48 @@ theorem Steps.productivity :
 -- Step semantics produces well-typed output --
 -----------------------------------------------
 
-theorem Steps.welltyped : ⊢[Δ0] t ∷ A → (t, Δ0) [τ]⟹+ (v, η, Δ) → ⊢[Δ, η.type] v ∷ A := by
-  generalize X: (t,Δ0) = x
-  generalize Y: (v,η,Δ) = y
-  intros T R
-  revert v η Δ
-  induction R<;> intros v η Δ Y
-  case init t Δ0 v η Δ R =>
-    injections;subst_eqs
-    apply R.preserve_term T
-  case react Rs I R IH =>
-    injections;subst_eqs
-    have T' := IH (by rfl) (by rfl)
-    apply R.preserve_term I T'
-    apply Rs.preserve T
+theorem Steps.welltyped : ⊢[Δ0] t ⦂ A → (t, Δ0) [τ]⟹+ (v, η, Δ) → ⊢[Δ, η.type] v ⦂ A :=
+  fun T R => (Steps.preserve_both R T).2
 
 lemma InitStep.incr_chans : (t, Δ) init⟹ (v, η, Δ') → Δ.le Δ' := by
   intro S
   cases S with | init R => exact (Eval.incr R).chans
 
-lemma Steps.incr_chans : (t, Δ0) [τ]⟹+ (v, η, Δ) → Δ0.le Δ := by
-  generalize X: (t, Δ0) = x
-  generalize Y: (v, η, Δ) = y
-  intro R
-  revert v η Δ
-  induction R <;> intros v η Δ Y
-  case init R =>
-    injections; subst_eqs
-    exact R.incr_chans
-  case react Rs I R IH =>
-    injections; subst_eqs
-    exact (IH (by rfl) (by rfl)).trans R.incr_chans
+lemma Steps.incr_chans : ∀ {c d}, c [τ]⟹+ d → c.2.le d.2.2 := by
+  intro c d R
+  induction R with
+  | init I => exact I.incr_chans
+  | react _ _ R ih => exact ih.trans R.incr_chans
+
+/-- A well-typed program runs on any events typed in its channel
+context. -/
+lemma Steps.exists {Δ : ChanCtx} {t : Term} {A : Typ} : ⊢[Δ] t ⦂ A →
+    ∀ {τ : List Event}, (∀ e ∈ τ, ⊢[Δ] e ⦂Event) → ∃ c, (t, Δ) [τ]⟹+ c := by
+  intro T τ
+  induction τ with
+  | nil =>
+      intro _
+      obtain ⟨v, η, Δ', I⟩ := InitStep.productivity T
+      exact ⟨_, .init I⟩
+  | cons e τ ih =>
+      intro he
+      obtain ⟨⟨v, η, Δ'⟩, S⟩ := ih fun e' h => he e' (List.mem_cons_of_mem _ h)
+      have he' := IsEvent.le (Steps.incr_chans S) (he e (by simp))
+      obtain ⟨η', Δ'', R⟩ := Steps.productivity T S he'
+      exact ⟨_, .react S he' R⟩
 
 --------------------------------------------
 -- Corollary 4.4: type preservation for ⤳ --
 --------------------------------------------
 
 theorem Reacts.preserve :
-  ⊢[Δ] t ∷ A → (t, Δ) [τ]⤳ (v, Δ') → ⊢[Δ'] v ∷ A := by
+  ⊢[Δ] t ⦂ A → (t, Δ) [τ]⤳ (v, Δ') → ⊢[Δ'] v ⦂ A := by
   intros T R
   cases R with
   | reacts steps =>
     exact HasType.heapSub (Steps.welltyped T steps) (Steps.preserve T steps)
 
--- This lemma confirms that ⤳ indeed produces values
-
-lemma Reacts.result_IsValue : ⊢[Δ] t ∷ A → (t, Δ) [ τ ]⤳ (t', Δ') → IsValue t' := by
+lemma Reacts.result_IsValue : ⊢[Δ] t ⦂ A → (t, Δ) [ τ ]⤳ (t', Δ') → IsValue t' := by
   intros T R
   cases R with
   | @reacts t Δ τ v η Δ' steps =>
@@ -102,7 +95,7 @@ lemma Reacts.result_IsValue : ⊢[Δ] t ∷ A → (t, Δ) [ τ ]⤳ (t', Δ') �
 
 -- Note: The additional conclusion `IsValue v` makes explicit what is
 -- implicit in the statement of Corollary 4.3 in the paper.
-theorem Reacts.progress_nil : ⊢[Δ] t ∷ A → ∃ v Δ' , (t, Δ) [ [] ]⤳ (v, Δ') ∧ IsValue v := by
+theorem Reacts.progress_nil : ⊢[Δ] t ⦂ A → ∃ v Δ' , (t, Δ) [ [] ]⤳ (v, Δ') ∧ IsValue v := by
   intros T
   obtain ⟨v, η, Δ', R⟩ := InitStep.progress T
   have R := Reacts.reacts (Steps.init R)
@@ -116,7 +109,7 @@ theorem Reacts.progress_nil : ⊢[Δ] t ∷ A → ∃ v Δ' , (t, Δ) [ [] ]⤳ 
 -- Note: The additional conclusion `IsValue v` makes explicit what is
 -- implicit in the statement of Corollary 4.3 in the paper.
 theorem Reacts.progress_cons
-    : ⊢[Δ] t ∷ A → (t, Δ) [ τ ]⤳ (v, Δ') → ⊢[Δ'] e ∷Event
+    : ⊢[Δ] t ⦂ A → (t, Δ) [ τ ]⤳ (v, Δ') → ⊢[Δ'] e ⦂Event
       → ∃ w Δ' , (t, Δ) [ (e :: τ) ]⤳ (w, Δ') ∧ IsValue w  := by
   intros T R I
   cases R with
@@ -130,8 +123,8 @@ theorem Reacts.progress_cons
 -- Theorem 4.2 (part 1): Step semantics produces well-typed values --
 ---------------------------------------------------------------------
 
-theorem Stepsω.welltyped_term : ⊢[Δ] t ∷ A → (S : (t, Δ) [τ]⟹ω) →
-    ⊢[S.chans n, (S.heap n).type] S.val n ∷ A := by
+theorem Stepsω.welltyped_term : ⊢[Δ] t ⦂ A → (S : (t, Δ) [τ]⟹ω) →
+    ⊢[S.chans n, (S.heap n).type] S.val n ⦂ A := by
   intro T S
   apply (S.prefix n).welltyped T
 
@@ -139,8 +132,8 @@ theorem Stepsω.welltyped_term : ⊢[Δ] t ∷ A → (S : (t, Δ) [τ]⟹ω) →
 -- Theorem 4.2 (part 2): Step semantics produces well-typed heaps --
 --------------------------------------------------------------------
 
-theorem Stepsω.welltyped_heap : ⊢[Δ] t ∷ A → (S : (t, Δ) [τ]⟹ω) →
-    ⊢[S.chans n] S.heap n ∷now := by
+theorem Stepsω.welltyped_heap : ⊢[Δ] t ⦂ A → (S : (t, Δ) [τ]⟹ω) →
+    ⊢[S.chans n] S.heap n ⦂now := by
   intro T S
   apply (S.prefix n).preserve T
 

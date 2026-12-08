@@ -6,26 +6,20 @@ open Typ
 
 
 -----------------------------------
--- Proposition 5.5 (i): Progress --
+-- Proposition A.5 (i): Progress --
 -----------------------------------
 
-theorem Eval.progress : ⊩{ε} t ∷ A → ∃ v ε', (t,ε) ⇓ (v, ε') := by
-  -- follows immediately from the fundamental property
+theorem Eval.progress : ⊩{ε} t ⦂ A → ∃ v ε', (t,ε) ⇓ (v, ε') := by
   intros T
   apply fund_prop_closed at T
   obtain ⟨v, ε', R, -⟩ := T.elim
   exact ⟨v, ε', R⟩
 
-lemma select_cases {b1 b2 : Bool} : b1 ∨ b2 → (b1 ∧ ¬ b2) ∨ (b2 ∧ ¬ b1) ∨ (b1 ∧ b2) := by
-  intros B
-  cases B <;> grind
-
-
 ------------------------------------
--- Proposition 5.5 (ii): Progress --
+-- Proposition A.5 (ii): Progress --
 ------------------------------------
 
-theorem Adv.progress {v : MVal} : v.ticked ε.now e.chan →  ⊢[ε.chans] e ∷Event → ⊩{ε} v ∷ delayE A → ∃ v' ε', (v, ε) [e]⇘  (v', ε') := by
+theorem Adv.progress {v : MVal} : v.ticked ε.now e.chan →  ⊢[ε.chans] e ⦂Event → ⊩{ε} v ⦂ delayE A → ∃ v' ε', (v, ε) [e]⇘  (v', ε') := by
   intros C I T
   rcases v with ⟨t,p⟩
   simp at *
@@ -66,8 +60,9 @@ theorem Adv.progress {v : MVal} : v.ticked ε.now e.chan →  ⊢[ε.chans] e �
   case select t1 t2 V1 V2 IH1 IH2 =>
     cases T.term with | select _ _ T1 T2
     simp[MVal.ticked,Term.ticked] at C
-    apply select_cases at C
-    rcases C with C | C | C
+    have cases3 {b1 b2 : Bool} : b1 ∨ b2 → (b1 ∧ ¬ b2) ∨ (b2 ∧ ¬ b1) ∨ (b1 ∧ b2) := by
+      cases b1 <;> cases b2 <;> simp_all
+    rcases cases3 C with C | C | C
     . have T1' := EvalType.mk T1 T.env
       have R1 := IH1 I C.1 T1'
       rcases R1 with ⟨ w1, W1, ε', R1⟩
@@ -113,10 +108,10 @@ theorem Adv.progress {v : MVal} : v.ticked ε.now e.chan →  ⊢[ε.chans] e �
 
 
 -------------------------------------
--- Proposition 5.5 (iii): Progress --
+-- Proposition A.5 (iii): Progress --
 -------------------------------------
 
-theorem Update.progress : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε.earlier ≠ ∅ → ∃ ε', ε [e]⇒ ε' := by
+theorem Update.progress : ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env → ε.earlier ≠ ∅ → ∃ ε', ε [e]⇒ ε' := by
   intros I T E
   rcases ε with ⟨⟨ηN,ηL,N⟩,Δ⟩
   simp[Env.earlier] at E
@@ -136,24 +131,14 @@ theorem Update.progress : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε.earl
     have Loc := HasType.loc_lookup Tl'.term
     rcases Loc with ⟨s',M⟩
     simp[Env.now] at M
-    have p' : l ∉ ηN' := by
-      apply AList.concat_cons_Disjoint_nin
-      symm; assumption
-    have N'' : (ηN'.cons l s' p').Disjoint ηE := by
-      symm
-      apply AList.concat_cons_Disjoint_keys
-      symm; assumption
+    have p' : l ∉ ηN' := AList.Disjoint.concat_nin N'.symm
+    have N'' : (ηN'.cons l s' p').Disjoint ηE := (AList.Disjoint.concat_cons N'.symm).symm
     apply Update.adv (p' := p') (D'' := N'') H R at M
     constructor; apply M
   else
     cases s with | mk A hd θ tl
-    have p' : l ∉ ηN := by
-      apply AList.concat_cons_Disjoint_nin
-      symm; assumption
-    have N' : (ηN.cons l ⟨A,hd,false,tl⟩ p').Disjoint ηE := by
-      symm
-      apply AList.concat_cons_Disjoint_keys
-      symm; assumption
+    have p' : l ∉ ηN := AList.Disjoint.concat_nin N.symm
+    have N' : (ηN.cons l ⟨A,hd,false,tl⟩ p').Disjoint ηE := (AList.Disjoint.concat_cons N.symm).symm
     exists ηN.cons l ⟨A,hd,false,tl⟩ p' ✓[N'] ηE ⧸ Δ
     apply Update.skip
     simp at H
@@ -161,7 +146,7 @@ theorem Update.progress : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ε.earl
     assumption
 
 
-theorem Updates.progress : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ∃ ε', ε [e]⇒* ε' /\ ε'.earlier = ∅ := by
+theorem Updates.progress : ⊢[ε.chans] e ⦂Event → ⊢ ε ⦂Env → ∃ ε', ε [e]⇒* ε' /\ ε'.earlier = ∅ := by
   intros I T
   generalize N : ε.earlier.entries.length = n
   revert ε
@@ -188,28 +173,23 @@ theorem Updates.progress : ⊢[ε.chans] e ∷Event → ⊢ ε ∷Env → ∃ ε
 
 
 -----------------------------------
--- Proposition 5.5 (v): Progress --
+-- Proposition A.5 (v): Progress --
 -----------------------------------
 
-theorem ReactStep.progress : ⊢[Δ] e ∷Event → ⊢[Δ] η ∷now → ∃ η' Δ' , (v, η, Δ) [e]⟹ (v, η', Δ') := by
+theorem ReactStep.progress : ⊢[Δ] e ⦂Event → ⊢[Δ] η ⦂now → ∃ η' Δ' , (v, η, Δ) [e]⟹ (v, η', Δ') := by
   intros I T
-  have D : AList.Disjoint ∅ η := by simp[AList.Disjoint]
-  have E : ⊢ (⟨ ∅, η, D⟩ ⧸ Δ ) ∷Env := by
-    constructor
-    . constructor
-    . simp[Env.earlier]; apply IsHeap.end_step' T
-  have R := Updates.progress I E
+  have R := Updates.progress I (IsEnv.start (D := by simp [AList.Disjoint]) T)
   rcases R with ⟨⟨⟨η',ηL,D'⟩,Δ'⟩, R, rfl⟩
   apply ReactStep.react at R
   solve_by_elim
 
 ------------------------------------
--- Proposition 5.5 (iv): Progress --
+-- Proposition A.5 (iv): Progress --
 ------------------------------------
 
-theorem InitStep.progress : ⊢[Δ] t ∷ A → ∃ v η Δ' , (t, Δ) init⟹ (v, η, Δ') := by
+theorem InitStep.progress : ⊢[Δ] t ⦂ A → ∃ v η Δ' , (t, Δ) init⟹ (v, η, Δ') := by
   intros T
-  have T' : ⊩{∅ ⧸ Δ} t ∷ A := by simp[T]
+  have T' : ⊩{∅ ⧸ Δ} t ⦂ A := by simp[T]
   apply Eval.progress at T'
   rcases  T' with ⟨v,⟨⟨ηN,ηL,D⟩,Δ'⟩,R⟩
   exists v, ηN, Δ'

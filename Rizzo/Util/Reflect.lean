@@ -1,27 +1,14 @@
-/-
-Proof-by-reflection infrastructure for the operational semantics.
--/
-
 import Rizzo.Semantics
+
+/-!
+Fuel-driven evaluators for `⇓` and `⇘`, proved sound, to run programs by reflection.
+-/
 
 open Term
 
 namespace Reflect
 
--- IsMValue inversions (Prop → Prop, so fine to use proof terms)
-theorem IsMValue.pair_fst {a b} : IsMValue (Term.pair a b) → IsMValue a := by intro h; cases h; assumption
-theorem IsMValue.pair_snd {a b} : IsMValue (Term.pair a b) → IsMValue b := by intro h; cases h; assumption
-theorem IsMValue.in1_inv {a} : IsMValue (Term.in1 a) → IsMValue a := by intro h; cases h; assumption
-theorem IsMValue.in2_inv {a} : IsMValue (Term.in2 a) → IsMValue a := by intro h; cases h; assumption
-theorem IsMValue.cons_inv {A a} : IsMValue (Term.cons A a) → IsMValue a := by intro h; cases h; assumption
-theorem IsMValue.appE_snd {a b} : IsMValue (Term.appE a b) → IsMValue b := by intro h; cases h; assumption
-theorem IsMValue.tail_inv {a} : IsMValue (Term.tail a) → IsMValue a := by intro h; cases h; exact IsMValue.loc
-theorem IsMValue.tail_loc {a} : IsMValue (Term.tail a) → ∃ l, a = Term.loc l := by intro h; cases h; exact ⟨_, rfl⟩
-theorem IsMValue.select_fst {a b} : IsMValue (Term.select a b) → IsMValue a := by intro h; cases h; assumption
-theorem IsMValue.select_snd {a b} : IsMValue (Term.select a b) → IsMValue b := by intro h; cases h; assumption
-
--- Variants of the destructuring `Eval` rules whose extracted
--- sub-value is supplied through a `w.val = ctor ...`.
+-- `Eval` rules with the destructured value given by an equation `w.val = ctor …`
 theorem Eval.pr1' {s ε w ε' a b} {ha : IsMValue a} :
     (s, ε) ⇓ (w, ε') → w.val = Term.pair a b → (pr1 s, ε) ⇓ (⟨a, ha⟩, ε') := by
   intro h1 hw
@@ -48,17 +35,17 @@ theorem Eval.case2' {t t1 t2} {ε w εt a v ε'} :
   obtain ⟨wt, wh⟩ := w; cases hw
   exact Eval.case2 (u := ⟨a, IsMValue.in2_inv wh⟩) h1 h2
 
-theorem Eval.recur' {B s t ε w εt A vt w2 ε'' u ε'''} :
-    (t, ε) ⇓ (w, εt) → w.val = Term.cons A vt →
-    (((Term.fmap₁ A (μ A ⨂ B)).app (Term.lam (pair (var 0) (recur B s (var 0))))).app vt, εt)
-            ⇓ (w2, ε'') →
-    (s.sub w2.val, ε'') ⇓ (u, ε''') → (Term.recur B s t, ε) ⇓ (u, ε''') := by
-  intro h1 hw h2 h3
+theorem Eval.recur' {F B s t ε w εt A vt w2 ε'' u ε'''} :
+    (t, ε) ⇓ (w, εt) → w.val = Term.cons A vt → A = F →
+    (((Term.fmap₁ F (μ F) (μ F ⨂ B)).app
+        (Term.lam (pair (var 0) (recur F B s (var 0))))).app vt, εt) ⇓ (w2, ε'') →
+    (s.sub w2.val, ε'') ⇓ (u, ε''') → (Term.recur F B s t, ε) ⇓ (u, ε''') := by
+  intro h1 hw hA h2 h3
+  subst hA
   obtain ⟨wt, wh⟩ := w; cases hw
   exact Eval.recur (v := ⟨vt, IsMValue.cons_inv wh⟩) h1 h2 h3
 
-/-- A fuel-driven evaluator mirroring the `Eval` (`⇓`) relation.  Returns
-`some (v, ε')` when `(t, ε) ⇓ (v, ε')` is derivable (with enough fuel). -/
+/-- A fuel-driven evaluator for `⇓`. -/
 def evalF : Nat → Term → Env → Option (MVal × Env)
   | 0, _, _ => none
   | fuel+1, t, ε =>
@@ -149,14 +136,28 @@ def evalF : Nat → Term → Env → Option (MVal × Env)
         match ε with
         | σ ⧸ Δ => some (MVal.chan Δ.alloc, σ ⧸ Δ.cons Δ.alloc A Δ.alloc_fresh)
     | .fix t => evalF fuel (t.sub (.delay (fix t))) ε
-    | .recur B s t =>
+    | .recur F B s t =>
         match evalF fuel t ε with
         | some (⟨.cons A vt, _⟩, ε') =>
-          match evalF fuel
-              (((Term.fmap₁ A (μ A ⨂ B)).app (Term.lam (pair (var 0) (recur B s (var 0))))).app vt) ε' with
-          | some (w, ε'') => evalF fuel (s.sub w.val) ε''
-          | none => none
+          if A = F then
+            match evalF fuel (((Term.fmap₁ F (μ F) (μ F ⨂ B)).app
+                (Term.lam (pair (var 0) (recur F B s (var 0))))).app vt) ε' with
+            | some (w, ε'') => evalF fuel (s.sub w.val) ε''
+            | none => none
+          else none
         | _ => none
+
+set_option hygiene false in
+/-- A case of `evalF_sound`: split the matches of `h`, close each branch by one of `rs`. -/
+local macro "eval_case " rs:term,+ : tactic => do
+  let mut alt ← `(tactic| fail "no rule applies")
+  for r in rs.getElems.reverse do
+    alt ← `(tactic| first
+      | exact $r
+      | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; exact $r)
+      | $alt:tactic)
+  `(tactic| (simp only [evalF] at h; repeat' split at h
+             all_goals first | simp only [reduceCtorEq] at h | $alt:tactic))
 
 theorem evalF_sound : ∀ (n : Nat) (t : Term) (ε : Env) (v : MVal) (ε' : Env),
     evalF n t ε = some (v, ε') → (t, ε) ⇓ (v, ε') := by
@@ -166,134 +167,49 @@ theorem evalF_sound : ∀ (n : Nat) (t : Term) (ε : Env) (v : MVal) (ε' : Env)
   | succ n IH =>
     intro t ε v ε' h
     cases t with
-    | unit =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.unit
-    | loc l =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.loc
-    | chan κ =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.chan
-    | lam s =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.lam
-    | delay s =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.delay
-    | never =>
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.value IsMValue.never
+    | unit => eval_case Eval.value IsMValue.unit
+    | loc l => eval_case Eval.value IsMValue.loc
+    | chan κ => eval_case Eval.value IsMValue.chan
+    | lam s => eval_case Eval.value IsMValue.lam
+    | delay s => eval_case Eval.value IsMValue.delay
+    | never => eval_case Eval.value IsMValue.never
     | var x => simp only [evalF, reduceCtorEq] at h
-    | pair s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.pair (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | appE s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.appE (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | select s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.select (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | in1 s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.in1 (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | in2 s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.in2 (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | wait s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.wait (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | watch s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.watch (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | tail s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.tail (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | cons A s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.cons (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | pr1 s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.pr1' (IH _ _ _ _ (by assumption)) rfl)
-        | simp only [reduceCtorEq] at h
-    | pr2 s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.pr2' (IH _ _ _ _ (by assumption)) rfl)
-        | simp only [reduceCtorEq] at h
+    | pair s t => eval_case Eval.pair (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption))
+    | appE s t => eval_case Eval.appE (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption))
+    | select s t => eval_case Eval.select (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption))
+    | in1 s => eval_case Eval.in1 (IH _ _ _ _ (by assumption))
+    | in2 s => eval_case Eval.in2 (IH _ _ _ _ (by assumption))
+    | wait s => eval_case Eval.wait (IH _ _ _ _ (by assumption))
+    | watch s => eval_case Eval.watch (IH _ _ _ _ (by assumption))
+    | tail s => eval_case Eval.tail (IH _ _ _ _ (by assumption))
+    | cons A s => eval_case Eval.cons (IH _ _ _ _ (by assumption))
+    | pr1 s => eval_case Eval.pr1' (IH _ _ _ _ (by assumption)) rfl
+    | pr2 s => eval_case Eval.pr2' (IH _ _ _ _ (by assumption)) rfl
     | «case» t t1 t2 =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | exact Eval.case1' (IH _ _ _ _ (by assumption)) rfl (IH _ _ _ _ h)
-        | exact Eval.case2' (IH _ _ _ _ (by assumption)) rfl (IH _ _ _ _ h)
-        | simp only [reduceCtorEq] at h
+      eval_case Eval.case1' (IH _ _ _ _ (by assumption)) rfl (IH _ _ _ _ h),
+        Eval.case2' (IH _ _ _ _ (by assumption)) rfl (IH _ _ _ _ h)
     | app s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | exact Eval.app (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)) (IH _ _ _ _ h)
-        | simp only [reduceCtorEq] at h
-    | appA s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.appA (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
-    | head s =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.head (IH _ _ _ _ (by assumption)) (by assumption))
-        | simp only [reduceCtorEq] at h
-    | sig A s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
-           exact Eval.sig (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)))
-        | simp only [reduceCtorEq] at h
+      eval_case Eval.app (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption)) (IH _ _ _ _ h)
+    | appA s t => eval_case Eval.appA (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption))
+    | head s => eval_case Eval.head (IH _ _ _ _ (by assumption)) (by assumption)
+    | sig A s t => eval_case Eval.sig (IH _ _ _ _ (by assumption)) (IH _ _ _ _ (by assumption))
     | newchan A =>
       obtain ⟨σ, Δ⟩ := ε
-      simp only [evalF, Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h; exact Eval.newchan
-    | fix t =>
-      simp only [evalF] at h
-      exact Eval.fix (IH _ _ _ _ h)
-    | recur B s t =>
-      simp only [evalF] at h; repeat' split at h
-      all_goals first
-        | exact Eval.recur' (IH _ _ _ _ (by assumption)) rfl (IH _ _ _ _ (by assumption)) (IH _ _ _ _ h)
-        | simp only [reduceCtorEq] at h
+      eval_case Eval.newchan
+    | fix t => eval_case Eval.fix (IH _ _ _ _ h)
+    | recur F B s t =>
+      eval_case Eval.recur' (IH _ _ _ _ (by assumption)) rfl (by assumption)
+        (IH _ _ _ _ (by assumption)) (IH _ _ _ _ h)
 
-/-- A fuel-driven evaluator mirroring the `Adv` (`⇘`) advance relation. -/
+theorem evalF_map_sound {β : Type} {fuel : Nat} {t : Term} {ε : Env} {f : MVal × Env → β} {b : β}
+    (h : (evalF fuel t ε).map f = some b) : ∃ v ε', (t, ε) ⇓ (v, ε') ∧ f (v, ε') = b := by
+  cases hc : evalF fuel t ε with
+  | none => rw [hc] at h; exact absurd h (by simp)
+  | some p =>
+      rw [hc] at h
+      exact ⟨p.1, p.2, evalF_sound _ _ _ _ _ hc, by simpa using h⟩
+
+/-- A fuel-driven evaluator for `⇘`. -/
 def advF : Nat → MVal → Event → Env → Option (MVal × Env)
   | 0, _, _, _ => none
   | fuel+1, ⟨vt, hv⟩, e, ε =>
@@ -315,11 +231,8 @@ def advF : Nat → MVal → Event → Env → Option (MVal × Env)
         | none => none
     | .tail v, hv => some (⟨v, IsMValue.tail_inv hv⟩, ε)
     | .select a b, hv =>
-        -- the three `select`/`select` advance cases, dispatched on which side's clock
-        -- has ticked (`a.ticked`/`b.ticked` against the current now-heap `ε.now`):
         if a.ticked ε.now e.chan then
           if b.ticked ε.now e.chan then
-            -- both ticked  →  `in2 (w₁, w₂)`  (advance both, threading the env)
             match advF fuel ⟨a, IsMValue.select_fst hv⟩ e ε with
             | some (w1, ε') =>
                 match advF fuel ⟨b, IsMValue.select_snd hv⟩ e ε' with
@@ -327,21 +240,18 @@ def advF : Nat → MVal → Event → Env → Option (MVal × Env)
                 | none => none
             | none => none
           else
-            -- only `a` ticked  →  `in1 (in1 w)`
             match advF fuel ⟨a, IsMValue.select_fst hv⟩ e ε with
             | some (w, ε') => some (MVal.in1 (MVal.in1 w), ε')
             | none => none
         else
           if b.ticked ε.now e.chan then
-            -- only `b` ticked  →  `in1 (in2 w)`
             match advF fuel ⟨b, IsMValue.select_snd hv⟩ e ε with
             | some (w, ε') => some (MVal.in1 (MVal.in2 w), ε')
             | none => none
           else none
     | _, _ => none
 
--- Variants of the advance rules whose destructured *input* value is supplied
--- through an `it = ctor …` equation (closed by `rfl` at each call site).
+-- `Adv` rules with the input value given by an equation `it = ctor …`, closed by `rfl`
 theorem Adv.appE'' {tm} {x ε e v' ε' w ε''} {it} {ih : IsMValue it} :
     (x, ε) [e]⇘ (v', ε') → (tm.app v'.val, ε') ⇓ (w, ε'') →
     it = Term.appE (Term.delay tm) x.val → (⟨it, ih⟩, ε) [e]⇘ (w, ε'') := by
@@ -407,8 +317,7 @@ theorem advF_sound (n : Nat) : ∀ (val : MVal) (e : Event) (ε : Env) (v' : MVa
          exact Adv.watch'' (by assumption) (by assumption) (by assumption) rfl)
       | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
          exact Adv.tail'' rfl)
-      -- the three `select` cases: `apply` (not `refine`) so the intermediate env and
-      -- value-proof implicits get synthesised from the advance sub-goals.
+      -- `apply`, not `refine`: the intermediate env and value proofs come from the subgoals
       | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;
          apply Adv.select3' <;> first | rfl | exact IH _ _ _ _ _ (by assumption) | assumption)
       | (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h;

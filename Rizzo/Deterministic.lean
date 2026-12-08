@@ -1,4 +1,4 @@
-import Rizzo.Semantics
+import Rizzo.Inversion
 
 
 ------------------------------
@@ -142,10 +142,6 @@ theorem Eval.determ : e ⇓ e1 → e ⇓ e2 → e1 = e2 := by
 open MVal
 
 
-/-- `MVal.in1` is injective. -/
-lemma MVal.in1_inj {v w : MVal} : v.in1 = w.in1 → v = w := by
-  intro E; cases v; cases w; cases E; rfl
-
 theorem Adv.determ : s [e]⇘ s1 → s [e]⇘ s2 → s1 = s2 := by
   intro R1
   revert s2
@@ -162,25 +158,20 @@ theorem Adv.determ : s [e]⇘ s1 → s [e]⇘ s2 → s1 = s2 := by
     injections;subst_eqs
     rfl
   case select1 M1 M2 R IH =>
-    apply Adv.select1_inv M1 M2 at R2
-    rcases R2 with ⟨v', ε', rfl, R21⟩
-    apply IH at R21
-    injections;subst_eqs
-    rfl
+    rcases Adv.select_inv R2 with ⟨_, _, w', ε'', rfl, R'⟩ | ⟨M', _, _⟩ | ⟨_, M', _⟩
+    · have := IH R'; injections; subst_eqs; rfl
+    all_goals exact absurd M' M2
   case select2 M1 M2 R IH =>
-    apply Adv.select2_inv M1 M2 at R2
-    rcases R2 with ⟨v', ε', rfl, R21⟩
-    apply IH at R21
-    injections;subst_eqs
-    rfl
+    rcases Adv.select_inv R2 with ⟨M', _, _⟩ | ⟨_, _, w', ε'', rfl, R'⟩ | ⟨M', _, _⟩
+    · exact absurd M' M2
+    · have := IH R'; injections; subst_eqs; rfl
+    · exact absurd M' M2
   case select3 M1 M2 R11 R12 IH1 IH2 =>
-    apply Adv.select3_inv M1 M2 at R2
-    rcases R2 with ⟨w1 ,w2, ε' , ε'', rfl, R21, R22⟩
-    apply IH1 at R21
-    injections;subst_eqs
-    apply IH2 at R22
-    injections;subst_eqs
-    rfl
+    rcases Adv.select_inv R2 with ⟨_, M', _⟩ | ⟨_, M', _⟩ | ⟨_, _, w1, w2, ε', ε'', rfl, R21, R22⟩
+    · exact absurd M2 M'
+    · exact absurd M1 M'
+    · have := IH1 R21; injections; subst_eqs
+      have := IH2 R22; injections; subst_eqs; rfl
   case tail =>
     obtain ⟨a, b⟩ := e2
     apply Adv.tail_inv at R2
@@ -210,7 +201,7 @@ theorem Update.determ : ε [e]⇒ ε1 → ε [e]⇒ ε2 → ε1 = ε2 := by
     cases F1
     apply Env.eq_inv at F2
     rcases F2 with ⟨rfl, E', rfl⟩
-    apply Heap.concat_inv at E'
+    apply AList.concat_inj at E'
     rcases E' with ⟨F1, F2, F3⟩
     subst_eqs
     simp at L L'
@@ -241,7 +232,7 @@ theorem Updates.determ : ε [e]⇒* ε1 → ε [e]⇒* ε2 → ε1.earlier = ∅
 
 
 ---------------------------------------------------
--- Lemma 5.1 (ii):                               --
+-- Lemma A.1 (ii):                               --
 -- The reactive step semantics is deterministic  --
 ---------------------------------------------------
 
@@ -254,7 +245,7 @@ theorem ReactStep.determ : s [e]⟹ s1 → s [e]⟹ s2 → s1 = s2 := by
 
 
 --------------------------------------------------------
--- Lemma 5.1 (i):                                     --
+-- Lemma A.1 (i):                                     --
 -- The initialisation step semantics is deterministic --
 --------------------------------------------------------
 
@@ -264,3 +255,34 @@ theorem InitStep.determ : e init⟹ e1 → e init⟹ e2 → e1 = e2 := by
   cases R2 with | init R2
   have E := Eval.determ R1 R2
   grind
+
+/-- The step semantics is deterministic. -/
+theorem Steps.determ {c : Term × ChanCtx} {τ : Events} :
+    ∀ {x y}, Steps c τ x → Steps c τ y → x = y := by
+  intro x y R
+  induction R generalizing y with
+  | init I =>
+    intro R'
+    cases R' with
+    | init I' => exact InitStep.determ I I'
+  | react Rs I R ih =>
+    intro R'
+    cases R' with
+    | react Rs' I' R' =>
+      have h := ih Rs'
+      simp only [Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact ReactStep.determ R R'
+
+/-- The reactive evaluation semantics is deterministic. -/
+theorem Reacts.determ {c : Term × ChanCtx} {τ : Events} :
+    ∀ {r₁ r₂}, Reacts c τ r₁ → Reacts c τ r₂ → r₁ = r₂ := by
+  intro r₁ r₂ R₁ R₂
+  cases R₁ with
+  | reacts S₁ =>
+    cases R₂ with
+    | reacts S₂ =>
+      have h := Steps.determ S₁ S₂
+      simp only [Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      rfl

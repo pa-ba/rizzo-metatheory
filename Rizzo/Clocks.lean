@@ -1,69 +1,29 @@
-/-
-  The correspondence between the `ticked` predicate and the *clock* of a
-  delayed computation.
--/
-
 import Mathlib.Data.Finset.Basic
 import Mathlib.Data.Finset.Image
 import Rizzo.Preservation
 
+/-!
+  The correspondence between the `ticked` predicate and the *clock* of a
+  delayed computation.
+-/
+
 open Term
 open Typ
 
-/- `Term.refs t` collects the signal locations that the delayed computation
-`t` immediately inspects, i.e. the `watch`/`tail` locations reachable through
-`select` and the applicative action `⊚` (`appE`). -/
-def Term.refs : Term → Finset Loc
-  | .watch (.loc l) => {l}
-  | .tail (.loc l) => {l}
-  | .select s t => s.refs ∪ t.refs
-  | .appE _ t => t.refs
-  | _ => ∅
+/-- All locations that occur in a term. -/
+def Term.locs : Term → Finset Loc
+  | .loc l => {l}
+  | .pair s t | .app s t | .select s t | .appE s t | .appA s t | .sig _ s t | .recur _ _ s t =>
+    s.locs ∪ t.locs
+  | .case t t₁ t₂ => t.locs ∪ t₁.locs ∪ t₂.locs
+  | .in1 t | .in2 t | .lam t | .pr1 t | .pr2 t | .delay t | .wait t | .head t | .tail t
+  | .cons _ t | .watch t | .fix t => t.locs
+  | .unit | .var _ | .never | .newchan _ | .chan _ => ∅
 
---  The suffix of a heap after a location
-def afterLoc (l : Loc) : List (Σ _ : Loc, Sig) → List (Σ _ : Loc, Sig)
-  | [] => []
-  | e :: rest => if e.fst = l then rest else afterLoc l rest
-
-lemma afterLoc_sublist (l : Loc) : ∀ es : List (Σ _ : Loc, Sig), (afterLoc l es).Sublist es
-  | [] => by simp [afterLoc]
-  | e :: rest => by
-      rw [afterLoc]
-      split
-      · exact (List.Sublist.refl rest).cons e
-      · exact (afterLoc_sublist l rest).cons e
-
-lemma afterLoc_length_lt (l : Loc) : ∀ {es : List (Σ _ : Loc, Sig)},
-    (∃ e ∈ es, e.fst = l) → (afterLoc l es).length < es.length
-  | [], h => by simp at h
-  | e :: rest, h => by
-      rw [afterLoc]
-      split
-      · simp
-      · rename_i hne
-        have hrest : ∃ e' ∈ rest, e'.fst = l := by
-          obtain ⟨e', he', hfst⟩ := h
-          rcases List.mem_cons.mp he' with rfl | hmem
-          · exact absurd hfst hne
-          · exact ⟨e', hmem, hfst⟩
-        have := afterLoc_length_lt l hrest
-        simp only [List.length_cons]; omega
-
---  The heap restricted to the entries after a location
-
-def Heap.below (η : Heap) (l : Loc) : Heap :=
-  ⟨ afterLoc l η.entries,
-    List.NodupKeys.sublist (afterLoc_sublist l η.entries) η.nodupKeys ⟩
-
-lemma Heap.below_le {η : Heap} {l} : (η.below l).le η :=
-  afterLoc_sublist l η.entries
-
-lemma Heap.below_length_lt {η : Heap} {l} :
-    l ∈ η → (η.below l).entries.length < η.entries.length := by
-  intro h
-  apply afterLoc_length_lt
-  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp (AList.lookup_isSome.mpr h)
-  exact ⟨⟨l, s⟩, AList.mem_lookup_iff.mp hs, rfl⟩
+/-- The locations that a well-typed term refers to are in the heap typing. -/
+lemma HasType.locs_sub : HasType H Δ Γ t A → ∀ l ∈ t.locs, l ∈ H := by
+  intro T
+  induction T <;> simp_all [Term.locs] <;> grind [AList.lookup_isSome, Option.isSome_iff_exists]
 
 
 inductive MClockElem where
@@ -71,12 +31,11 @@ inductive MClockElem where
   | loc : Loc → MClockElem
 deriving DecidableEq
 
--- machine clock
 abbrev MClock := Finset MClockElem
 
 ---------------------------------------------------------
 -- The clock of a delayed computation (in the machine) --
--- (Defined in sect. 4.2)                              --
+-- (Defined in sect. 4.4.4)                            --
 ---------------------------------------------------------
 def mclock : Heap → Term → MClock
   | _, .wait (.chan κ) => {.chan κ}
@@ -102,25 +61,23 @@ decreasing_by
 def freshSome (ηN : Heap) (l : Loc) : Prop :=
   ∃ s, s ∈ ηN.lookup l ∧ s.head.val.isSome ∧ s.ticked
 
--- Unfolding `ticked` on a stored tail
-
 lemma ticked_tail_loc {ηN l κ} :
     (Term.tail (Term.loc l)).ticked ηN κ ↔ ∃ s, s ∈ ηN.lookup l ∧ s.ticked := by
   simp only [Term.ticked]
   cases ηN.lookup l <;> simp
 
--- `ticked` depends only on a term's references
+-- `ticked` depends only on a term's locations
 
-lemma Term.ticked_refs_stable {η η' : Heap} {κ} {t : Term} :
-    η.le η' → (∀ l ∈ t.refs, l ∈ η) → t.ticked η κ = t.ticked η' κ := by
+lemma Term.ticked_locs_stable {η η' : Heap} {κ} {t : Term} :
+    η.le η' → (∀ l ∈ t.locs, l ∈ η) → t.ticked η κ = t.ticked η' κ := by
   intro S
   induction t <;> intro h <;> try simp [Term.ticked]
   case wait t _ => cases t <;> simp [Term.ticked]
-  case watch t _ =>
+  case watch t _ | tail t _ =>
     cases t with
     | loc l =>
       obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp
-        (AList.lookup_isSome.mpr (h l (by simp [Term.refs])))
+        (AList.lookup_isSome.mpr (h l (by simp [Term.locs])))
       have e1 : η.lookup l = some s := Option.mem_def.mp hs
       have e2 : η'.lookup l = some s := Option.mem_def.mp (AList.le.lookup S hs)
       simp [Term.ticked, e1, e2]
@@ -129,65 +86,21 @@ lemma Term.ticked_refs_stable {η η' : Heap} {κ} {t : Term} :
     rw [IH1 (fun l hl => h l (Finset.mem_union.mpr (Or.inl hl))),
         IH2 (fun l hl => h l (Finset.mem_union.mpr (Or.inr hl)))]
   case appE a t _ IH =>
-    exact IH (fun l hl => h l (by simpa only [Term.refs] using hl))
-  case tail t _ =>
-    cases t with
-    | loc l =>
-      obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp
-        (AList.lookup_isSome.mpr (h l (by simp [Term.refs])))
-      have e1 : η.lookup l = some s := Option.mem_def.mp hs
-      have e2 : η'.lookup l = some s := Option.mem_def.mp (AList.le.lookup S hs)
-      simp [Term.ticked, e1, e2]
-    | _ => simp [Term.ticked]
+    exact IH (fun l hl => h l (by simp [Term.locs, hl]))
 
--- A well-typed term only refers to locations present in the heap typing `H`.
-lemma HasType.refs_sub {H Δ Γ} :
-    ∀ {t A}, HasType H Δ Γ t A → ∀ l ∈ t.refs, l ∈ H := by
-  intro t
-  induction t with
-  | watch t' ih =>
-    intro A T l hl
-    have ht' : t' = Term.loc l := by cases t' <;> simp_all [Term.refs]
-    subst ht'
-    cases T with
-    | watch T' => cases T' with
-      | loc M => exact AList.lookup_isSome.mp (Option.isSome_iff_exists.mpr ⟨_, M⟩)
-  | tail t' ih =>
-    intro A T l hl
-    have ht' : t' = Term.loc l := by cases t' <;> simp_all [Term.refs]
-    subst ht'
-    cases T with
-    | tail T' => cases T' with
-      | loc M => exact AList.lookup_isSome.mp (Option.isSome_iff_exists.mpr ⟨_, M⟩)
-  | select s t ihs iht =>
-    intro A T l hl
-    cases T with
-    | select _ _ Ts Tt =>
-      rw [Term.refs, Finset.mem_union] at hl
-      rcases hl with h | h
-      · exact ihs Ts l h
-      · exact iht Tt l h
-  | appE a t iha iht =>
-    intro A T l hl
-    cases T with
-    | appE Ta Tt =>
-      rw [Term.refs] at hl
-      exact iht Tt l hl
-  | _ => intro A T l hl; simp [Term.refs] at hl
 
--- The locations referenced by a delayed computation `u` typed against
--- a heap's type are present in that heap.
-lemma HasType.term_wf {η : Heap} {Δ Γ u A} :
-    HasType η.type Δ Γ u A → ∀ l ∈ u.refs, l ∈ η := fun T l hl =>
-  Heap.type_fresh.mp (HasType.refs_sub T l hl)
-
--- `afterLoc` of a cons at the matching key drops the head.
-lemma afterLoc_cons_self {l s es} :
-    afterLoc l (⟨l, s⟩ :: es) = es := by simp [afterLoc]
-
--- `afterLoc` of a cons at a different key ignores the head.
-lemma afterLoc_cons_ne {l l' s es} :
-    l' ≠ l → afterLoc l (⟨l', s⟩ :: es) = afterLoc l es := by intro h; simp [afterLoc, h]
+/-- Typing depends on the heap typing only through the locations the
+term mentions. -/
+lemma HasType.heap_congr {H H' : HeapTy} {Δ Γ t A} (T : Γ ⊢[Δ, H] t ⦂ A) :
+    (∀ l ∈ t.locs, H'.lookup l = H.lookup l) → Γ ⊢[Δ, H'] t ⦂ A := by
+  induction T <;> intro h
+  case loc M => exact .loc (by rw [h _ (by simp [Term.locs])]; exact M)
+  case case W₁ W₂ _ _ _ ih ih₁ ih₂ =>
+    exact .case W₁ W₂ (ih fun l hl => h l (by simp [Term.locs, hl]))
+      (ih₁ fun l hl => h l (by simp [Term.locs, hl])) (ih₂ fun l hl => h l (by simp [Term.locs, hl]))
+  all_goals (constructor <;> first
+    | assumption
+    | (apply_assumption; intro l hl; apply h; simp [Term.locs, hl]))
 
 -- `afterLoc` past a prefix that avoids the key, followed by a
 -- matching entry, returns the remaining suffix.
@@ -238,42 +151,6 @@ lemma Heap.below_of_earlier_prefix {η ηE : Heap} {l₀ s₀ p} :
   · rintro rfl
     exact (List.nodup_cons.mp hndc).1 hlt
 
--- Inversion of `IsHeap` at a stored key.
-lemma IsHeap.below_inv {Δ η} :
-    ⊢[Δ] η ∷now →
-    ∀ l s, s ∈ η.lookup l →
-      (⊢[Δ] η.below l ∷now) ∧
-      ⊢[Δ, (η.below l).type] s.tail.val ∷ ◯ (Typ.sig s.type) := by
-  intro HT
-  induction HT with
-  | nil => intro l s hs; simp [AList.lookup_empty] at hs
-  | cons HT' Thd Ttl ih =>
-    rename_i es' M A l₀ hd a tl N
-    intro l s hs
-    by_cases hl : l = l₀
-    · -- the looked-up signal is the head; the cons premises give both facts directly
-      subst hl
-      have hlk : AList.lookup l ⟪⟨l, mksig A hd a tl⟩ :: es', N⟫ = some (mksig A hd a tl) := by
-        simp [AList.lookup, List.dlookup]
-      rw [hlk] at hs
-      simp only [Option.mem_def, Option.some.injEq] at hs
-      subst hs
-      have hbelow : Heap.below ⟪⟨l, mksig A hd a tl⟩ :: es', N⟫ l = ⟪es', M⟫ := by
-        rw [AList.ext_iff]; exact afterLoc_cons_self
-      rw [hbelow]
-      exact ⟨HT', Ttl⟩
-    · -- the looked-up signal lies in the suffix; conclude by induction
-      have hl₀ : l₀ ≠ l := fun h => hl h.symm
-      have hs' : s ∈ AList.lookup l (⟪es', M⟫ : Heap) := by
-        have hlk : AList.lookup l ⟪⟨l₀, mksig A hd a tl⟩ :: es', N⟫
-            = AList.lookup l ⟪es', M⟫ :=
-          List.dlookup_cons_ne es' ⟨l₀, mksig A hd a tl⟩ hl
-        rwa [hlk] at hs
-      have hbelow : Heap.below ⟪⟨l₀, mksig A hd a tl⟩ :: es', N⟫ l = Heap.below ⟪es', M⟫ l := by
-        rw [AList.ext_iff]; exact afterLoc_cons_ne hl₀
-      rw [hbelow]
-      exact ih l s hs'
-
 -- intrinsic inductive invariant `TickConsistent` to prove the
 -- correspondence.
 
@@ -281,7 +158,7 @@ def TickConsistent (η : Heap) (ε : Env) (κ : Chan) : Prop :=
   ∀ l s, s ∈ η.lookup l →
     s ∈ ε.earlier.lookup l ∨
     (l ∈ ε.now ∧
-     (∀ l' ∈ s.tail.val.refs, l' ∈ ε.now) ∧
+     (∀ l' ∈ s.tail.val.locs, l' ∈ ε.now) ∧
      ((∃ s', s' ∈ ε.now.lookup l ∧ s'.ticked) ↔ s.tail.val.ticked ε.now κ))
 
 -- `TickConsistent` holds before the first update.
@@ -309,6 +186,14 @@ lemma EarlierPrefix.preserve {η ε ε' e} :
     show ηE.entries <+: (ηE.concat l₀ sig0 p).entries
     simp [AList.concat, List.concat_eq_append, List.prefix_append]
 
+-- The earlier heap stays a prefix of `η` along an update sequence
+lemma EarlierPrefix.preserves {η ε ε' e} :
+    ε [e]⇒* ε' → EarlierPrefix η ε → EarlierPrefix η ε' := by
+  intro U
+  induction U with
+  | nil => exact id
+  | cons R _ IH => exact fun h => IH (EarlierPrefix.preserve R h)
+
 -- Locations after the processed one are already in the `now` heap.
 lemma TickConsistent.below_now {η ηN ηE : Heap} {l₀ s₀ Δ p D κ} :
     (ηE.concat l₀ s₀ p).entries <+: η.entries →
@@ -316,7 +201,7 @@ lemma TickConsistent.below_now {η ηN ηE : Heap} {l₀ s₀ Δ p D κ} :
     ∀ l ∈ η.below l₀, l ∈ ηN := by
   intro hpre h l hl
   obtain ⟨hlη, hlE, hll₀⟩ := Heap.below_of_earlier_prefix hpre l hl
-  obtain ⟨sl, hsl⟩ := Option.isSome_iff_exists.mp (AList.lookup_isSome.mpr hlη)
+  obtain ⟨sl, hsl⟩ := AList.exists_lookup_of_mem hlη
   rcases h l sl hsl with hmem | ⟨hnow, _⟩
   · exfalso
     simp only [Env.earlier] at hmem
@@ -327,19 +212,19 @@ lemma TickConsistent.below_now {η ηN ηE : Heap} {l₀ s₀ Δ p D κ} :
 
 lemma TickConsistent.processed_mono {ηN ηN' : Heap} {κ l} {s : Sig} :
     ηN.le ηN' → l ∈ ηN →
-    (∀ l' ∈ s.tail.val.refs, l' ∈ ηN) →
+    (∀ l' ∈ s.tail.val.locs, l' ∈ ηN) →
     ((∃ s', s' ∈ ηN.lookup l ∧ s'.ticked) ↔ s.tail.val.ticked ηN κ) →
-    l ∈ ηN' ∧ (∀ l' ∈ s.tail.val.refs, l' ∈ ηN') ∧
+    l ∈ ηN' ∧ (∀ l' ∈ s.tail.val.locs, l' ∈ ηN') ∧
       ((∃ s', s' ∈ ηN'.lookup l ∧ s'.ticked) ↔ s.tail.val.ticked ηN' κ) := by
-  intro hmono hlnow hrefs hcons
-  refine ⟨AList.le.mem hmono hlnow, fun l' hl' => AList.le.mem hmono (hrefs l' hl'), ?_⟩
-  rw [AList.lookup_eq_of_le_mem hmono hlnow, ← Term.ticked_refs_stable hmono hrefs]
+  intro hmono hlnow hlocs hcons
+  refine ⟨AList.le.mem hmono hlnow, fun l' hl' => AList.le.mem hmono (hlocs l' hl'), ?_⟩
+  rw [AList.lookup_eq_of_le_mem hmono hlnow, ← Term.ticked_locs_stable hmono hlocs]
   exact hcons
 
 -- a single update step preserves `TickConsistent`
 
 lemma TickConsistent.preserve {Δ₀ η ε ε' e} :
-    ⊢[Δ₀] η ∷now → EarlierPrefix η ε →
+    ⊢[Δ₀] η ⦂now → EarlierPrefix η ε →
     ε [e]⇒ ε' → TickConsistent η ε e.chan →
     TickConsistent η ε' e.chan := by
   intro Tη hpre R h
@@ -348,53 +233,53 @@ lemma TickConsistent.preserve {Δ₀ η ε ε' e} :
     rename_i ηN Δ l₀ A hd tl p' ηE D' b p D
     have hmono : ηN.le (ηN.cons l₀ (mksig A hd false tl) p') := AList.le.cons _ _ _ _
     intro l s hs
-    rcases h l s hs with hmem | ⟨hlnow, hrefs, hcons⟩
+    rcases h l s hs with hmem | ⟨hlnow, hlocs, hcons⟩
     · by_cases hll : l = l₀
       · subst hll
         rw [Heap.lookup_concat_self p, Option.mem_def, Option.some.injEq] at hmem
         subst hmem
-        have hrefs_now : ∀ l' ∈ (mksig A hd b tl).tail.val.refs, l' ∈ ηN := fun l' hl' =>
-          TickConsistent.below_now hpre h l' ((Tη.below_inv l _ hs).2.term_wf l' hl')
+        have hlocs_now : ∀ l' ∈ (mksig A hd b tl).tail.val.locs, l' ∈ ηN := fun l' hl' =>
+          TickConsistent.below_now hpre h l' (Heap.type_fresh.mp ((Tη.below_inv l _ hs).2.locs_sub l' hl'))
         refine Or.inr ⟨?_, ?_, ?_⟩
         · exact AList.lookup_isSome.mp
             (Option.isSome_iff_exists.mpr ⟨_, AList.lookup_cons l (mksig A hd false tl) ηN p'⟩)
-        · exact fun l' hl' => AList.le.mem hmono (hrefs_now l' hl')
+        · exact fun l' hl' => AList.le.mem hmono (hlocs_now l' hl')
         · have hlk : (ηN.cons l (mksig A hd false tl) p').lookup l = some (mksig A hd false tl) :=
             AList.lookup_cons l (mksig A hd false tl) ηN p'
-          rw [hlk, ← Term.ticked_refs_stable hmono hrefs_now]
+          rw [hlk, ← Term.ticked_locs_stable hmono hlocs_now]
           simp only [Option.mem_some_iff, MVal.ticked, Bool.not_eq_true] at Ch ⊢
           simp [Ch]
       · rw [Heap.lookup_concat_ne p hll] at hmem
         exact Or.inl hmem
-    · exact Or.inr (TickConsistent.processed_mono hmono hlnow hrefs hcons)
+    · exact Or.inr (TickConsistent.processed_mono hmono hlnow hlocs hcons)
   | adv Ch R' L =>
     rename_i ηN Δ l' ηN_adv Δ' s' l₀ p' ηE D'' sig0 p D D'
-    have hmono : ηN.le (ηN_adv.cons l₀ s'.tick p') :=
+    have hmono : ηN.le (ηN_adv.cons l₀ (s'.tickAt ηN_adv l') p') :=
       AList.le.trans R'.incr.store.now (AList.le.cons _ _ _ _)
     intro l s hs
-    rcases h l s hs with hmem | ⟨hlnow, hrefs, hcons⟩
+    rcases h l s hs with hmem | ⟨hlnow, hlocs, hcons⟩
     · by_cases hll : l = l₀
       · subst hll
         rw [Heap.lookup_concat_self p, Option.mem_def, Option.some.injEq] at hmem
         subst hmem
-        have hrefs_now : ∀ l' ∈ sig0.tail.val.refs, l' ∈ ηN := fun l' hl' =>
-          TickConsistent.below_now hpre h l' ((Tη.below_inv l _ hs).2.term_wf l' hl')
+        have hlocs_now : ∀ l' ∈ sig0.tail.val.locs, l' ∈ ηN := fun l' hl' =>
+          TickConsistent.below_now hpre h l' (Heap.type_fresh.mp ((Tη.below_inv l _ hs).2.locs_sub l' hl'))
         refine Or.inr ⟨?_, ?_, ?_⟩
         · exact AList.lookup_isSome.mp
-            (Option.isSome_iff_exists.mpr ⟨_, AList.lookup_cons l s'.tick ηN_adv p'⟩)
-        · exact fun l' hl' => AList.le.mem hmono (hrefs_now l' hl')
-        · have hlk : (ηN_adv.cons l s'.tick p').lookup l = some s'.tick :=
-            AList.lookup_cons l s'.tick ηN_adv p'
-          rw [hlk, ← Term.ticked_refs_stable hmono hrefs_now]
+            (Option.isSome_iff_exists.mpr ⟨_, AList.lookup_cons l (s'.tickAt ηN_adv l') ηN_adv p'⟩)
+        · exact fun l' hl' => AList.le.mem hmono (hlocs_now l' hl')
+        · have hlk : (ηN_adv.cons l (s'.tickAt ηN_adv l') p').lookup l = some (s'.tickAt ηN_adv l') :=
+            AList.lookup_cons l (s'.tickAt ηN_adv l') ηN_adv p'
+          rw [hlk, ← Term.ticked_locs_stable hmono hlocs_now]
           simp only [Option.mem_some_iff, MVal.ticked] at Ch ⊢
-          simp [Sig.tick, Ch]
+          simp [Sig.tickAt, Ch]
       · rw [Heap.lookup_concat_ne p hll] at hmem
         exact Or.inl hmem
-    · exact Or.inr (TickConsistent.processed_mono hmono hlnow hrefs hcons)
+    · exact Or.inr (TickConsistent.processed_mono hmono hlnow hlocs hcons)
 
 -- `TickConsistent` is preserved along an entire update sequence.
 lemma TickConsistent.preserves {Δ₀ η ε ε' e} :
-    ⊢[Δ₀] η ∷now → ε [e]⇒* ε' →
+    ⊢[Δ₀] η ⦂now → ε [e]⇒* ε' →
     EarlierPrefix η ε →
     TickConsistent η ε e.chan → TickConsistent η ε' e.chan := by
   intro Tη steps
@@ -466,10 +351,20 @@ lemma Adv.now_fresh_unticked : ∀ {C D e}, C [e]⇘ D →
   | select1 _ _ _ IH | select2 _ _ _ IH => exact IH
   | select3 _ _ R1 R2 IH1 IH2 => exact fresh_unticked_trans R2.incr.store.now IH1 IH2
 
+/-- A heap in which no signal is ticked. -/
+def Heap.Unticked (η : Heap) : Prop := ∀ l s, η.lookup l = some s → s.ticked = false
 
--- `NowInv η ε` bundles the two structural facts we need about an intermediate
--- environment `ε` reached from `∅ ✓ η ⧸ Δ`
+/-- Evaluation preserves an unticked now heap. -/
+lemma Eval.unticked {C : Term × Env} {D : MVal × Env} (R : C ⇓ D) :
+    Heap.Unticked C.2.now → Heap.Unticked D.2.now := by
+  intro h l s hs
+  by_cases hl : l ∈ C.2.now
+  · exact h l s (by rwa [AList.lookup_eq_of_le_mem R.incr.store.now hl] at hs)
+  · simpa using Eval.now_fresh_unticked R l s hs hl
 
+
+/-- An environment `ε` reached from `∅ ✓ η ⧸ Δ`: its earlier heap is part of `η`, and
+no signal allocated since has ticked. -/
 def NowInv (η : Heap) (ε : Env) : Prop :=
   (∀ l s, s ∈ ε.earlier.lookup l → s ∈ η.lookup l) ∧
   (∀ l, l ∉ η → ¬ ∃ s, s ∈ ε.now.lookup l ∧ s.ticked)
@@ -539,12 +434,12 @@ lemma TickConsistent.below {η ε κ l₀} :
   fun h l s hs => h l s (AList.le.lookup Heap.below_le hs)
 
 def TailReach (η : Heap) (ε : Env) (u : Term) : Prop :=
-  ∀ l ∈ u.refs, l ∈ ε.now ∧ (l ∈ η ∨ ¬ ∃ s, s ∈ ε.now.lookup l ∧ s.ticked)
+  ∀ l ∈ u.locs, l ∈ ε.now ∧ (l ∈ η ∨ ¬ ∃ s, s ∈ ε.now.lookup l ∧ s.ticked)
 
 -- Localized ticked/mclock correspondence
 
 lemma TickConsistent.ticked_mclock {Δ κ ε} (η : Heap) (u : Term) :
-    (⊢[Δ] η ∷now) → TickConsistent η ε κ → TailReach η ε u →
+    (⊢[Δ] η ⦂now) → TickConsistent η ε κ → TailReach η ε u →
     (u.ticked ε.now κ ↔
       (.chan κ ∈ mclock η u ∨ ∃ l, .loc l ∈ mclock η u ∧ freshSome ε.now l)) := by
   induction η, u using mclock.induct
@@ -561,9 +456,9 @@ lemma TickConsistent.ticked_mclock {Δ κ ε} (η : Heap) (u : Term) :
   next η s t ihs iht =>
     intro hη htc htr
     have hs : TailReach η ε s := fun l hl =>
-      htr l (by simp only [Term.refs, Finset.mem_union]; exact Or.inl hl)
+      htr l (by simp only [Term.locs, Finset.mem_union]; exact Or.inl hl)
     have ht : TailReach η ε t := fun l hl =>
-      htr l (by simp only [Term.refs, Finset.mem_union]; exact Or.inr hl)
+      htr l (by simp only [Term.locs, Finset.mem_union]; exact Or.inr hl)
     have IHs := ihs hη htc hs
     have IHt := iht hη htc ht
     simp only [Term.ticked, mclock, Finset.mem_union, decide_eq_true_eq]
@@ -584,7 +479,7 @@ lemma TickConsistent.ticked_mclock {Δ κ ε} (η : Heap) (u : Term) :
   -- appE a t
   next η a t iht =>
     intro hη htc htr
-    have ht : TailReach η ε t := fun l hl => htr l (by simpa only [Term.refs] using hl)
+    have ht : TailReach η ε t := fun l hl => htr l (by simp [Term.locs, hl])
     have IHt := iht hη htc ht
     simp only [Term.ticked, mclock]
     exact IHt
@@ -592,12 +487,12 @@ lemma TickConsistent.ticked_mclock {Δ κ ε} (η : Heap) (u : Term) :
   next η l s hlook ih =>
     intro hη htc htr
     obtain ⟨hbelow, htl⟩ := hη.below_inv l s hlook
-    obtain ⟨hlnow, _⟩ := htr l (by simp [Term.refs])
+    obtain ⟨hlnow, _⟩ := htr l (by simp [Term.locs])
     have hcons := (htc l s hlook).resolve_left (fun hE =>
       ε.store.disjoint l (AList.mem_keys.mp hlnow)
         (AList.mem_keys.mp (AList.lookup_isSome.mp (Option.isSome_iff_exists.mpr ⟨s, hE⟩))))
     have htr' : TailReach (η.below l) ε s.tail.val := fun l' hl' =>
-      ⟨hcons.2.1 l' hl', Or.inl (htl.term_wf l' hl')⟩
+      ⟨hcons.2.1 l' hl', Or.inl (Heap.type_fresh.mp (htl.locs_sub l' hl'))⟩
     have IH := ih hbelow htc.below htr'
     have hmclock : mclock η (Term.tail (Term.loc l)) = mclock (η.below l) s.tail.val := by
       simp only [mclock]; rw [hlook]
@@ -605,7 +500,7 @@ lemma TickConsistent.ticked_mclock {Δ κ ε} (η : Heap) (u : Term) :
   -- tail (loc l), signal absent: mclock empty, location is fresh ⇒ unticked
   next η l hlook =>
     intro _ _ htr
-    obtain ⟨_, hd⟩ := htr l (by simp [Term.refs])
+    obtain ⟨_, hd⟩ := htr l (by simp [Term.locs])
     have hnt := hd.resolve_left (AList.lookup_eq_none.mp hlook)
     have hmclock : mclock η (Term.tail (Term.loc l)) = ∅ := by
       simp only [mclock]; rw [hlook]
@@ -655,17 +550,34 @@ lemma Eval.extend : (t, ε) ⇓ (v, ε') → Extend ε ε' := by
   | select _ _ IH1 IH2 | appA _ _ IH1 IH2 => exact IH1.trans IH2
   | app _ _ _ IH1 IH2 IH3 | recur _ _ _ IH1 IH2 IH3 => exact (IH1.trans IH2).trans IH3
 
+-- Every advancement realizes an `Extend`
+lemma Adv.extend : (v, ε) [e]⇘ (v', ε') → Extend ε ε' := by
+  suffices T : ∀ {C D}, C [e]⇘ D → Extend C.2 D.2 by apply T
+  intro C D R
+  induction R with
+  | appE _ R IH => exact IH.trans R.extend
+  | wait R => exact R.extend
+  | watch | tail => exact Extend.done
+  | select1 _ _ _ IH | select2 _ _ _ IH => exact IH
+  | select3 _ _ _ _ IH₁ IH₂ => exact IH₁.trans IH₂
+
+lemma Extend.incr : Extend ε ε' → ε.le ε' := by
+  intro X
+  induction X with
+  | done => exact Env.refl _
+  | alloc _ R IH | newchan _ R IH => exact IH.trans R.incr
+
 -- A single evaluation step preserves `TickConsistent`.
 lemma TickConsistent.eval {η ε ε' κ t v} :
     (t, ε) ⇓ (v, ε') → TickConsistent η ε κ → TickConsistent η ε' κ := by
   intro R h
   have hle := Eval.incr R
   intro l s hs
-  rcases h l s hs with hmem | ⟨hlnow, hrefs, hcons⟩
+  rcases h l s hs with hmem | ⟨hlnow, hlocs, hcons⟩
   · refine Or.inl ?_
     have he : ε.earlier = ε'.earlier := hle.store.earlier
     rwa [he] at hmem
-  · exact Or.inr (TickConsistent.processed_mono hle.store.now hlnow hrefs hcons)
+  · exact Or.inr (TickConsistent.processed_mono hle.store.now hlnow hlocs hcons)
 
 -- A single evaluation step preserves `NowInv`
 
@@ -703,7 +615,7 @@ lemma NowInv.extend {η ε ε'} :
 
 -- Ticked/mclock correspondence under an extended environment
 lemma ticked_mclock_ext {Δ η D e ε u A} :
-    ⊢[Δ] η ∷now → ⊢{ε'} u ∷ A →
+    ⊢[Δ] η ⦂now → ⊢{ε'} u ⦂ A →
     (∅ ✓[D] η ⧸ Δ) [e]⇒* ε →
     Extend ε ε' →
     (u.ticked ε'.now e.chan ↔
@@ -713,7 +625,7 @@ lemma ticked_mclock_ext {Δ η D e ε u A} :
     (TickConsistent.preserves Tη steps EarlierPrefix.start TickConsistent.start).extend ex
   have hni : NowInv η ε' := (NowInv.preserves steps NowInv.start).extend ex
   have htr : TailReach η ε' u := fun l hl => by
-    refine ⟨Tu.term_wf l hl, ?_⟩
+    refine ⟨Heap.type_fresh.mp (Tu.locs_sub l hl), ?_⟩
     by_cases hlη : l ∈ η
     · exact Or.inl hlη
     · exact Or.inr (hni.2 l hlη)
@@ -721,11 +633,11 @@ lemma ticked_mclock_ext {Δ η D e ε u A} :
 
 
 --------------------------------------------------
--- Proposition 5.10: ticked-mclock correspondence --
+-- Proposition A.10: ticked-mclock correspondence --
 --------------------------------------------------
 
 theorem ticked_mclock {Δ η D e ε u A t v} :
-    ⊢[Δ] η ∷now → ⊢{ε'} u ∷ A →
+    ⊢[Δ] η ⦂now → ⊢{ε'} u ⦂ A →
     (∅ ✓[D] η ⧸ Δ) [e]⇒* ε →
     (t, ε) ⇓ (v, ε') →
     (u.ticked ε'.now e.chan ↔
@@ -757,24 +669,9 @@ def clock : Term → Clock
   | _ => ∅
 
 
-------------------------------------------------------------------
--- Heap substitution, unfolded as a left fold of `locSigSub` over --
--- the heap entries.  This gives clean structural equations for   --
--- how `heapSub` distributes over the term constructors.          --
-------------------------------------------------------------------
-
-def locListSub (t : Term) : List (Σ _ : Loc, Sig) → Term
-  | [] => t
-  | e :: es => locListSub (t.locSigSub e.1 e.2.type e.2.head e.2.tail) es
-
-lemma heapSub_eq_locListSub : ∀ (es : List (Σ _ : Loc, Sig)) (N : es.NodupKeys) (t : Term),
-    t.heapSub ⟨es, N⟩ = locListSub t es
-  | [], _, _ => by simp only [Term.heapSub, locListSub]
-  | ⟨_, ⟨_, _, _, _⟩⟩ :: es, _, t => by
-      simp only [Term.heapSub]; rw [heapSub_eq_locListSub es _ _]; rfl
-
-lemma heapSub_eq_locListSub' (t : Term) (η : Heap) : t.heapSub η = locListSub t η.entries := by
-  rcases η with ⟨es, N⟩; exact heapSub_eq_locListSub es N t
+-------------------------------------------------------------
+-- Heap substitution as a left fold of `locSigSub`         --
+-------------------------------------------------------------
 
 -- `locListSub` distributes over each term constructor that `clock` inspects,
 -- and preserves the (non-`loc`) machine-value constructors.
@@ -814,10 +711,10 @@ lemma locListSub_loc_some {l s} : ∀ es, List.dlookup l es = some s →
   | ⟨k, _⟩ :: es, h => by
       by_cases hkl : k = l
       · subst hkl
-        simp only [List.dlookup, dite_eq_ite, if_true, Option.some.injEq] at h
-        subst h; simp only [locListSub, Term.locSigSub, afterLoc, if_true]
+        simp only [List.dlookup, dite_eq_ite, ite_true, Option.some.injEq] at h
+        subst h; simp only [locListSub, Term.locSigSub, afterLoc, ite_true]
       · have hne : l ≠ k := fun e => hkl e.symm
-        simp only [locListSub, Term.locSigSub, if_neg hne, afterLoc, if_neg hkl]
+        simp only [locListSub, Term.locSigSub, ite_eq_right hne, afterLoc, ite_eq_right hkl]
         exact locListSub_loc_some es (by simpa [List.dlookup, hkl] using h)
 
 -- An absent location is left untouched.
@@ -827,7 +724,7 @@ lemma locListSub_loc_none {l} : ∀ es, List.dlookup l es = none → locListSub 
       by_cases hkl : k = l
       · subst hkl; simp [List.dlookup] at h
       · have hne : l ≠ k := fun e => hkl e.symm
-        simp only [locListSub, Term.locSigSub, if_neg hne]
+        simp only [locListSub, Term.locSigSub, ite_eq_right hne]
         exact locListSub_loc_none es (by simpa [List.dlookup, hkl] using h)
 
 -- The tail of a stored location unfolds directly to the stored tail below it.
@@ -837,10 +734,10 @@ lemma locListSub_tailLoc_some {l s} : ∀ es, List.dlookup l es = some s →
   | ⟨k, _⟩ :: es, h => by
       by_cases hkl : k = l
       · subst hkl
-        simp only [List.dlookup, dite_eq_ite, if_true, Option.some.injEq] at h
-        subst h; simp only [locListSub, Term.locSigSub_tail_loc, afterLoc, if_true]
+        simp only [List.dlookup, dite_eq_ite, ite_true, Option.some.injEq] at h
+        subst h; simp only [locListSub, Term.locSigSub_tail_loc, afterLoc, ite_true]
       · have hne : l ≠ k := fun e => hkl e.symm
-        simp only [locListSub, Term.locSigSub_tail_loc, if_neg hne, afterLoc, if_neg hkl]
+        simp only [locListSub, Term.locSigSub_tail_loc, ite_eq_right hne, afterLoc, ite_eq_right hkl]
         exact locListSub_tailLoc_some es (by simpa [List.dlookup, hkl] using h)
 
 -- The tail of an absent location is left untouched.
@@ -851,76 +748,100 @@ lemma locListSub_tailLoc_none {l} : ∀ es, List.dlookup l es = none →
       by_cases hkl : k = l
       · subst hkl; simp [List.dlookup] at h
       · have hne : l ≠ k := fun e => hkl e.symm
-        simp only [locListSub, Term.locSigSub_tail_loc, if_neg hne]
+        simp only [locListSub, Term.locSigSub_tail_loc, ite_eq_right hne]
         exact locListSub_tailLoc_none es (by simpa [List.dlookup, hkl] using h)
 
-lemma keys_afterLoc_sub {l : Loc} {rest : List (Σ _ : Loc, Sig)} {x} :
-    x ∈ (afterLoc l rest).keys → x ∈ rest.keys :=
-  fun h => (List.Sublist.map _ (afterLoc_sublist l rest)).mem h
+/-- A location that does not occur in a term is not substituted. -/
+lemma Term.locSigSub_fresh {l : Loc} {A : Typ} {hd tl : Term} :
+    ∀ {t : Term}, l ∉ t.locs → t.locSigSub l A hd tl = t := by
+  intro t
+  induction t with
+  | loc l' =>
+      intro h
+      have hne : l' ≠ l := fun e => h (by simp [Term.locs, e])
+      simp [Term.locSigSub, hne]
+  | tail t' ih =>
+      intro h
+      cases t' with
+      | loc l' =>
+          have hne : l' ≠ l := fun e => h (by simp [Term.locs, e])
+          simp [Term.locSigSub, hne]
+      | _ => simp_all [Term.locSigSub, Term.locs]
+  | _ => simp_all [Term.locSigSub, Term.locs]
 
--- Substituting the whole heap and substituting only its tail below `l`
--- agree on a location `l'` that already lives below `l`: the entries
--- preceding it never mention it.
-lemma locListSub_loc_skip {l l'} : ∀ (es : List (Σ _ : Loc, Sig)), es.NodupKeys →
-    l' ∈ (afterLoc l es).keys → locListSub (Term.loc l') es = locListSub (Term.loc l') (afterLoc l es)
-  | [], _, h => by simp [afterLoc] at h
-  | ⟨k, _⟩ :: rest, N, h => by
+/-- For a term whose locations are all older than `l`, only the heap below `l` matters. -/
+lemma locListSub_below {t : Term} {l : Loc} : ∀ (es : List (Σ _ : Loc, Sig)), es.NodupKeys →
+    (∀ x ∈ t.locs, x ∈ (afterLoc l es).keys) → locListSub t es = locListSub t (afterLoc l es)
+  | [], _, _ => by simp [afterLoc]
+  | ⟨k, s⟩ :: rest, N, h => by
       rw [List.nodupKeys_cons] at N
-      obtain ⟨hknr, Nrest⟩ := N
+      obtain ⟨hk, N'⟩ := N
+      have hfresh : k ∉ t.locs := fun hm => by
+        have hx := h k hm
+        by_cases hkl : k = l
+        · rw [afterLoc, ite_eq_left hkl] at hx; exact hk hx
+        · rw [afterLoc, ite_eq_right hkl] at hx; exact hk (keys_afterLoc_sub hx)
+      have e : locListSub t (⟨k, s⟩ :: rest) = locListSub t rest := by
+        simp only [locListSub]; rw [Term.locSigSub_fresh hfresh]
+      rw [e]
       by_cases hkl : k = l
-      · subst hkl
-        rw [afterLoc, if_pos rfl] at h ⊢
-        simp only [locListSub, Term.locSigSub, if_neg (fun e => hknr (e ▸ h) : l' ≠ k)]
-      · rw [afterLoc, if_neg hkl] at h ⊢
-        simp only [locListSub, Term.locSigSub, if_neg (fun e => hknr (e ▸ keys_afterLoc_sub h) : l' ≠ k)]
-        exact locListSub_loc_skip rest Nrest h
+      · rw [afterLoc, ite_eq_left hkl]
+      · rw [afterLoc, ite_eq_right hkl] at h ⊢
+        exact locListSub_below rest N' h
+
+/-- …stated for heaps. -/
+lemma heapSub_below {η : Heap} {l : Loc} {t : Term} (h : ∀ x ∈ t.locs, x ∈ η.below l) :
+    t.heapSub η = t.heapSub (η.below l) := by
+  rw [heapSub_eq_locListSub, heapSub_eq_locListSub]
+  exact locListSub_below η.entries η.nodupKeys fun x hx => AList.mem_keys.mp (h x hx)
+
+/-- Substituting the heap into a stored head only needs the heap below the signal. -/
+lemma IsHeap.heapSub_head {Δ : ChanCtx} {η : Heap} {l : Loc} {s : Sig} (T : ⊢[Δ] η ⦂now)
+    (hs : η.lookup l = some s) : s.head.val.heapSub η = s.head.val.heapSub (η.below l) :=
+  heapSub_below fun x hx => Heap.type_fresh.mp ((T.below_head l s hs).locs_sub x hx)
 
 -- Heap-level restatements of the fold equations.
 lemma heapSub_chan {κ} {η : Heap} : (Term.chan κ).heapSub η = Term.chan κ := by
-  rw [heapSub_eq_locListSub', locListSub_chan]
+  rw [heapSub_eq_locListSub, locListSub_chan]
 lemma heapSub_unit {η : Heap} : Term.unit.heapSub η = Term.unit := by
-  rw [heapSub_eq_locListSub', locListSub_unit]
+  rw [heapSub_eq_locListSub, locListSub_unit]
 lemma heapSub_never {η : Heap} : Term.never.heapSub η = Term.never := by
-  rw [heapSub_eq_locListSub', locListSub_never]
+  rw [heapSub_eq_locListSub, locListSub_never]
 lemma heapSub_wait {t} {η : Heap} : (Term.wait t).heapSub η = Term.wait (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_wait, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_wait, ← heapSub_eq_locListSub]
 lemma heapSub_watch {t} {η : Heap} : (Term.watch t).heapSub η = Term.watch (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_watch, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_watch, ← heapSub_eq_locListSub]
 lemma heapSub_lam {t} {η : Heap} : (Term.lam t).heapSub η = Term.lam (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_lam, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_lam, ← heapSub_eq_locListSub]
 lemma heapSub_in1 {t} {η : Heap} : (Term.in1 t).heapSub η = Term.in1 (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_in1, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_in1, ← heapSub_eq_locListSub]
 lemma heapSub_in2 {t} {η : Heap} : (Term.in2 t).heapSub η = Term.in2 (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_in2, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_in2, ← heapSub_eq_locListSub]
 lemma heapSub_delay {t} {η : Heap} : (Term.delay t).heapSub η = Term.delay (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_delay, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_delay, ← heapSub_eq_locListSub]
 lemma heapSub_cons {A t} {η : Heap} : (Term.cons A t).heapSub η = Term.cons A (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_cons, ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_cons, ← heapSub_eq_locListSub]
 lemma heapSub_pair {s t} {η : Heap} : (Term.pair s t).heapSub η = Term.pair (s.heapSub η) (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_pair, ← heapSub_eq_locListSub', ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_pair, ← heapSub_eq_locListSub, ← heapSub_eq_locListSub]
 lemma heapSub_sig {A s t} {η : Heap} : (Term.sig A s t).heapSub η = Term.sig A (s.heapSub η) (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_sig, ← heapSub_eq_locListSub', ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_sig, ← heapSub_eq_locListSub, ← heapSub_eq_locListSub]
 lemma heapSub_select {s t} {η : Heap} : (Term.select s t).heapSub η = Term.select (s.heapSub η) (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_select, ← heapSub_eq_locListSub', ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_select, ← heapSub_eq_locListSub, ← heapSub_eq_locListSub]
 lemma heapSub_appE {a t} {η : Heap} : (Term.appE a t).heapSub η = Term.appE (a.heapSub η) (t.heapSub η) := by
-  rw [heapSub_eq_locListSub', locListSub_appE, ← heapSub_eq_locListSub', ← heapSub_eq_locListSub']
+  rw [heapSub_eq_locListSub, locListSub_appE, ← heapSub_eq_locListSub, ← heapSub_eq_locListSub]
 
 lemma heapSub_loc_none {l} {η : Heap} (h : η.lookup l = none) : (Term.loc l).heapSub η = Term.loc l := by
-  rw [heapSub_eq_locListSub']; exact locListSub_loc_none η.entries h
+  rw [heapSub_eq_locListSub]; exact locListSub_loc_none η.entries h
 lemma heapSub_loc_some {l s} {η : Heap} (h : η.lookup l = some s) :
     (Term.loc l).heapSub η = (Term.sig s.type s.head s.tail).heapSub (η.below l) := by
-  rw [heapSub_eq_locListSub', heapSub_eq_locListSub']; exact locListSub_loc_some η.entries h
+  rw [heapSub_eq_locListSub, heapSub_eq_locListSub]; exact locListSub_loc_some η.entries h
 
 lemma heapSub_tailLoc_none {l} {η : Heap} (h : η.lookup l = none) :
     (Term.tail (Term.loc l)).heapSub η = Term.tail (Term.loc l) := by
-  rw [heapSub_eq_locListSub']; exact locListSub_tailLoc_none η.entries h
+  rw [heapSub_eq_locListSub]; exact locListSub_tailLoc_none η.entries h
 lemma heapSub_tailLoc_some {l s} {η : Heap} (h : η.lookup l = some s) :
     (Term.tail (Term.loc l)).heapSub η = s.tail.val.heapSub (η.below l) := by
-  rw [heapSub_eq_locListSub', heapSub_eq_locListSub']; exact locListSub_tailLoc_some η.entries h
-lemma heapSub_below_stable {η : Heap} {l l'} (h : l' ∈ η.below l) :
-    (Term.loc l').heapSub η = (Term.loc l').heapSub (η.below l) := by
-  rw [heapSub_eq_locListSub', heapSub_eq_locListSub']
-  exact locListSub_loc_skip η.entries η.nodupKeys (AList.mem_keys.mp h)
+  rw [heapSub_eq_locListSub, heapSub_eq_locListSub]; exact locListSub_tailLoc_some η.entries h
 
 -- Heap-substituting a `loc` never yields a `clock`-relevant term.
 lemma clock_heapSub_loc {l} {η : Heap} : clock ((Term.loc l).heapSub η) = ∅ := by
@@ -928,10 +849,9 @@ lemma clock_heapSub_loc {l} {η : Heap} : clock ((Term.loc l).heapSub η) = ∅ 
   | none => rw [heapSub_loc_none hl]; rfl
   | some s => rw [heapSub_loc_some hl, heapSub_sig]; rfl
 
-----------------------------------------------------------
--- `MClock.heapSub` sends a machine clock to a clock by  --
--- applying `Term.heapSub` to each stored location.      --
-----------------------------------------------------------
+--------------------------------------------------
+-- From machine clocks to clocks (`heapSub`)    --
+--------------------------------------------------
 
 def MClock.heapSub (cl : MClock) (η : Heap) : Clock :=
   cl.image (fun e => match e with
@@ -964,7 +884,7 @@ lemma MClock.heapSub_below_congr {cl : MClock} {η : Heap} {l₀ : Loc}
 -- The locations appearing in a machine clock of a well-typed term all live
 -- in the heap.
 lemma mclock_loc_mem {Δ} : ∀ (η : Heap) (p : Term),
-    ⊢[Δ] η ∷now → (∃ A, ⊢[Δ, η.type] p ∷ A) →
+    ⊢[Δ] η ⦂now → (∃ A, ⊢[Δ, η.type] p ⦂ A) →
     ∀ l', MClockElem.loc l' ∈ mclock η p → l' ∈ η := by
   intro η p
   induction η, p using mclock.induct
@@ -974,7 +894,7 @@ lemma mclock_loc_mem {Δ} : ∀ (η : Heap) (p : Term),
     intro _ hty l' hl'
     obtain ⟨A, hty⟩ := hty
     simp only [mclock, Finset.mem_singleton, MClockElem.loc.injEq] at hl'
-    rw [hl']; exact hty.term_wf l (by simp [Term.refs])
+    rw [hl']; exact Heap.type_fresh.mp (hty.locs_sub l (by simp [Term.locs]))
   next η s t ihs iht =>
     intro hnow hty l' hl'
     obtain ⟨A, hty⟩ := hty
@@ -1005,13 +925,13 @@ lemma mclock_loc_mem {Δ} : ∀ (η : Heap) (p : Term),
     cases u <;> simp_all [mclock]
 
 --------------------------------------------
--- Proposition 5.11: clock correspondence --
+-- Proposition A.11: clock correspondence --
 --------------------------------------------
 
-theorem clock_mclock {Δ η p A} (hv : IsMValue p) (hη : ⊢[Δ] η ∷now)
-    (hp : ⊢[Δ, η.type] p ∷ A) : (mclock η p).heapSub η = clock (p.heapSub η) := by
-  suffices key : ∀ (η : Heap) (p : Term), IsMValue p → ⊢[Δ] η ∷now →
-      (∃ A, ⊢[Δ, η.type] p ∷ A) → (mclock η p).heapSub η = clock (p.heapSub η) by
+theorem clock_mclock {Δ η p A} (hv : IsMValue p) (hη : ⊢[Δ] η ⦂now)
+    (hp : ⊢[Δ, η.type] p ⦂ A) : (mclock η p).heapSub η = clock (p.heapSub η) := by
+  suffices key : ∀ (η : Heap) (p : Term), IsMValue p → ⊢[Δ] η ⦂now →
+      (∃ A, ⊢[Δ, η.type] p ⦂ A) → (mclock η p).heapSub η = clock (p.heapSub η) by
     exact key η p hv hη ⟨A, hp⟩
   intro η p
   induction η, p using mclock.induct
@@ -1050,7 +970,9 @@ theorem clock_mclock {Δ η p A} (hv : IsMValue p) (hη : ⊢[Δ] η ∷now)
     have hmc : mclock η (Term.tail (Term.loc l)) = mclock (η.below l) s.tail.val := by
       simp only [mclock]; rw [hlook]
     rw [hmc, MClock.heapSub_below_congr (fun l' hl' =>
-      heapSub_below_stable (mclock_loc_mem (η.below l) s.tail.val hbelow ⟨_, htl⟩ l' hl')),
+      heapSub_below (fun x hx => by
+        simp only [Term.locs, Finset.mem_singleton] at hx
+        exact hx ▸ mclock_loc_mem (η.below l) s.tail.val hbelow ⟨_, htl⟩ l' hl')),
       IH, heapSub_tailLoc_some hlook]
   -- tail (loc l), signal absent
   next η l hlook =>
